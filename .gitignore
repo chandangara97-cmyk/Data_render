@@ -2,6 +2,9 @@
 uploads/
 *.pdf
 *.xlsx
+*.xls
+*.xlsm
+*.csv
 *.jpg
 *.jpeg
 *.png

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Unit data</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef5f4;--p:#fff;--t:#13233f;--l:#bcd6d1;--g:#0f7b6c}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1a24;--p:#172634;--t:#e6f0f2;--l:#2f4b55}}
+body{font:14px Arial,sans-serif;margin:0;padding:12px;background:var(--bg);color:var(--t)}
+h1{font-size:20px}a{color:var(--g)}
+input,select,button{font:inherit;padding:8px;margin:3px 0;max-width:100%;background:var(--p);color:var(--t);border:1px solid var(--l);border-radius:4px}
+button{background:var(--g);color:#fff;border:0}
+.wrap{overflow-x:auto;background:var(--p)}table{border-collapse:collapse;width:100%}
+td,th{border:1px solid var(--l);padding:5px;text-align:left}.n{text-align:right;white-space:nowrap}
+.warn{background:#e9930033}
+</style></head><body>
+<h1>Unit data</h1>
+<p><a href="/">TrueScan and ASI choices</a></p>
+<select id="kind">
+<option value="balance">Balance sheet, profit and loss</option>
+<option value="salary">Salary and attendance</option>
+<option value="manday">Man-day return</option>
+<option value="assets">Fixed assets</option>
+<option value="other">Other data</option>
+</select>
+<input type="file" id="file" accept=".xls,.xlsx,.xlsm,.csv,.pdf,.jpg,.jpeg,.png,.tif,.tiff,.bmp">
+<button id="go">Extract data</button>
+<p id="st">Choose the kind of data and a file. Photos work for balance sheets only.</p>
+<p><input id="find" placeholder="Search in results"> <button id="csv">Download CSV</button></p>
+<div class="wrap"><table id="t"></table></div>
+<script>
+const sets={};
+const names={current_year:'Current year',previous_year:'Previous year',asi_head:'ASI schedule head'};
+function draw(){
+  const d=sets[kind.value],q=find.value.toLowerCase();t.replaceChildren();
+  if(!d)return;
+  const add=(cells,tag,warn)=>{const tr=t.insertRow();if(warn)tr.className='warn';
+    for(const v of cells){const c=document.createElement(tag);
+      if(typeof v==='number'){c.className='n';c.textContent=v.toLocaleString('en-IN')}else c.textContent=v??'';tr.append(c)}};
+  add(d.columns.map(c=>names[c]||c.replace(/_/g,' ')),'th');
+  d.rows.filter(r=>r.join(' ').toLowerCase().includes(q)).forEach(r=>add(r,'td',/check|not tally/i.test(r.join(' '))));
+}
+kind.onchange=()=>{st.textContent=sets[kind.value]?sets[kind.value].rows.length+' rows':'No data of this kind yet.';draw()};
+find.oninput=draw;
+go.onclick=async()=>{
+  const x=file.files[0],k=kind.value;
+  if(!x){st.textContent='Choose a file first';return}
+  st.textContent='Reading… photos can take a minute';go.disabled=true;
+  try{
+    const r=await fetch('/extract',{method:'POST',body:x,headers:{'X-Name':encodeURIComponent(x.name),'X-Kind':k}});
+    if(!r.ok){st.textContent=await r.text();return}
+    sets[k]=await r.json();kind.value=k;draw();
+    st.textContent=sets[k].rows.length?sets[k].rows.length+' rows. Check them against your file.':'Nothing recognised. Try “Other data” to see every row.';
+  }catch(e){st.textContent='Cannot reach the server.'}finally{go.disabled=false}
+};
+csv.onclick=()=>{
+  const d=sets[kind.value];if(!d){st.textContent='Extract a file first';return}
+  const q=v=>'"'+String(v??'').replace(typeof v==='number'?/$^/:/^(?=[=+\-@])/,"'").replace(/"/g,'""')+'"';
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['\ufeff'+[d.columns,...d.rows].map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}));
+  a.download=kind.value+'.csv';a.click();
+};
+</script></body></html>

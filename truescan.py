@@ -18,6 +18,7 @@ from urllib.parse import unquote
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import extract
 import pdfplumber
 import pypdfium2                      # second, independent PDF engine (ships with pdfplumber)
 from pdfminer.pdftypes import resolve1
@@ -921,7 +922,7 @@ table{{border-collapse:collapse;table-layout:fixed}}td{{padding:3px 5px;white-sp
 <input type="password" id="pw" placeholder="PDF password, if any">
 <input id="ins" size="38" placeholder="Instruction, e.g. balance sheet only" value="{e(STATE.get("instruction", ""))}">
 <button onclick="send()">Upload and compare</button> {excel}</p>
-<p>Only this browser can see your upload. It is deleted after an hour without use.</p><ul>{issues}</ul><div id="blocks"></div>{"".join(body)}
+<p>Only this browser can see your upload. It is deleted after an hour without use.</p><p><a href="/unit">HR, balance sheet and other data</a></p><ul>{issues}</ul><div id="blocks"></div>{"".join(body)}
 <script>async function send(){{let x=f.files[0];if(!x)return;
 let r=await fetch('/upload',{{method:'POST',body:x,headers:{{'X-Name':encodeURIComponent(x.name),
 'X-Password':encodeURIComponent(pw.value),'X-Instruction':encodeURIComponent(ins.value)}}}});
@@ -1026,7 +1027,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(b'refused', code=403)
         self.workspace()
         page = re.match(r'/page/(\d+)\.png', self.path)
-        if self.path == '/app':
+        if self.path == '/unit':
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data.html'), 'rb') as f:
+                self.reply(f.read())
+        elif self.path == '/app':
             with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'index.html'), 'rb') as f:
                 self.reply(f.read())
         elif self.path == '/data':
@@ -1052,6 +1056,26 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.reply(dashboard().encode())
 
+    def extract_data(self, name, size):
+        """Read one unit file and return its rows; the file is not kept."""
+        if not self.local() or not 0 < size <= 25_000_000:
+            return self.reply(b'Choose a file up to 25 MB', code=400)
+        if self.server.online and not JOBS.acquire(blocking=False):
+            return self.reply(b'Server busy, try again in a minute', code=429)
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                path = os.path.join(folder, name or 'upload')
+                with open(path, 'wb') as f:
+                    f.write(self.rfile.read(size))
+                with PDF_LOCK:
+                    result = extract.extract(self.headers.get('X-Kind', ''), path)
+            self.reply(json.dumps(result, default=str).encode(), 'application/json')
+        except Exception as err:
+            self.reply(f'Could not read this file: {err}'.encode(), code=400)
+        finally:
+            if self.server.online:
+                JOBS.release()
+
     def do_POST(self):
         if not self.signed_in():
             return
@@ -1060,6 +1084,8 @@ class Handler(BaseHTTPRequestHandler):
         size = int(self.headers.get('Content-Length', 0))
         name = os.path.basename(unquote(self.headers.get('X-Name', '')).replace('\\', '/'))
         name = re.sub(r'[^\w. -]', '_', name)
+        if self.path == '/extract':
+            return self.extract_data(name, size)
         if (not self.local() or self.path != '/upload' or not 0 < size <= 25_000_000
                 or not name.lower().endswith(('.pdf',) + IMAGES)):
             return self.reply(b'refused', code=400)
