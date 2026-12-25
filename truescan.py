@@ -557,8 +557,11 @@ def convert(pdf_path, password='', instruction='', make_pdf=False):
     add_comparison(temp, results)
     add_sheets(temp, pages, skipped)
     os.replace(temp, final)
-    if make_pdf:
-        write_pdf(os.path.splitext(final)[0] + '.pdf', pages)
+    if make_pdf:                                   # a bad PDF copy must not hold back the checked Excel
+        try:
+            write_pdf(os.path.splitext(final)[0] + '.pdf', pages)
+        except Exception as err:
+            issues = issues + [f'PDF copy not made: {err}']
     for old in (base + '_REJECTED.xlsx',):
         if os.path.exists(old):
             os.remove(old)
@@ -751,9 +754,11 @@ def write_pdf(path, pages):
     written = ''.join(doc[i].get_textpage().get_text_range() for i in range(len(doc)))
     doc.close()
     expected = ''.join(p['text'] for pg in pages for r in pg['rows'] for p in r.values())
-    if fingerprint(written)[0] != fingerprint(expected)[0]:
+    got, want = fingerprint(written)[0], fingerprint(expected)[0]
+    if got != want:
         os.remove(path)
-        raise ValueError('The output PDF did not match the extracted data, so it was not released')
+        raise ValueError(f'The output PDF did not match the extracted data (missing {dict(want - got)}, '
+                         f'extra {dict(got - want)})')
 
 
 # ---------------- live dashboard ----------------
@@ -781,7 +786,14 @@ def table(pg):
     widths = pg.get('widths', [10])
     out = ['<table><colgroup>' + ''.join(f'<col style="width:{w * 7:.0f}px">' for w in widths)
            + f'</colgroup>']
-    for row in pg['rows']:
+    headings = {}
+    for i, row in enumerate(pg['rows']):
+        texts = [row[j]['text'] for j in sorted(row)]
+        amounts = [[headings.get(j, ''), row[j]['text']] for j in sorted(row) if j and money(row[j]['text'])]
+        if not any(money(t) for t in texts) and len(row) > 1:
+            for j, p in row.items():
+                if j:
+                    headings[j] = (headings.get(j, '') + ' ' + p['text']).strip()
         out.append('<tr>')
         if len(row) == 1 and next(iter(row.values())).get('align') == 'center':
             cells = [(next(iter(row.values())), len(widths))]
@@ -798,8 +810,30 @@ def table(pg):
             style += 'border-bottom:1px solid;' if p.get('under') else ''
             out.append(f'<td colspan="{span}" class="{p.get("state", "")[:2]}" style="{style}">'
                        f'{html.escape(p["text"])}</td>')
+        if amounts and 0 in row and not money(row[0]['text']):
+            data = html.escape(json.dumps([pg['number'], i, row[0]['text'], amounts]))
+            out.append(f'<td style="width:210px"><select class="asi" data-row="{data}"></select></td>')
         out.append('</tr>')
     return ''.join(out) + '</table>'
+
+
+ASI_ITEMS = r'''{"A":[["A_1","Schedule Despatch (DSL) No."],["A_2","PSL No."],["A_3","Scheme code (Census-1, Sample-2)"],["A_4","Industry code as per frame (NIC-2008, 4-digit)"],["A_5","Industry code as per return (NIC-2008, 5-digit)"],["A_6","Description of Industry"],["A_7","State code"],["A_8","District code"],["A_9","Sector (Rural-1, Urban-2)"],["A_10","RO/SRO code"],["A_11","No. of units"],["A_12","Status of unit (code)"]],"B":[["B_1","Name of industrial undertaking"],["B_1_1","Vill./Town (factory)"],["B_1_2","District name (factory)"],["B_1_3","State name (factory)"],["B_1_4","PIN code (factory)"],["B_1_5","Email Id"],["B_1_6","Mobile number"],["B_2","Type of organisation (code)"],["B_3","Corporate Identification Number (CIN)"],["B_4","ISO 14000 certification (yes-1, no-2)"],["B_5","Year of initial production"],["B_6","Accounting year"],["B_7","Number of months of operation"],["B_8","Share capital includes foreign entities (yes-1, no-2)"],["B_9","R&D unit in factory (DSIR-1, others-2, no-3)"],["B_9_1-9_3","R&D employees: male / female / transgender"],["B_10_1-10_4","Contact person: name, designation, email, mobile"],["B_11","Formal training offered (yes-1, no-2)"],["B_11_1-11_3","Employees trained: male / female / transgender"],["B_12","GSTIN"]],"C":[["C_1","Land"],["C_2","Land improvement"],["C_3","Building"],["C_4","Plant and machinery"],["C_5","Transport"],["C_6","Pollution control"],["C_7","ICT equipment"],["C_8","Software"],["C_9","R&D / IPP"],["C_10","Others"],["C_11","Capital WIP"]],"D":[["D_1","Raw and packing material"],["D_2","Fuels"],["D_3","Spares, stores"],["D_5","Semi-finished / WIP"],["D_6","Finished goods"],["D_8","Cash and bank"],["D_9","Debtors"],["D_10","Other current assets"],["D_12","Creditors"],["D_13","Cash credit / overdraft"],["D_14","Other current liabilities"],["D_17","Outstanding loans"]],"E":[["E_4","Direct workers wages"],["E_5","Contract workers"],["E_7","Managerial"],["E_8","Other employees"],["E_11","Bonus"],["E_12","PF and funds"],["E_13","Welfare"]],"F":[["F1","Work done by others"],["F2I","Building repair"],["F2II","Other repair"],["F3","Operating expenses"],["F4","Own construction material"],["F5","Insurance"],["F6","Rent, machinery"],["F7","R&D"],["F8","Rent, buildings"],["F9","Rent, land / royalty"],["F10","Interest paid"],["F11","Goods bought for resale"],["F12","Inward freight, road"],["F13","Inward freight, other"],["F14","Outward freight, road"],["F15","Outward freight, other"]],"G":[["G1","Manufacturing services"],["G2","Other services"],["G3","Electricity sold"],["G4","Own construction"],["G6","Rent received, machinery"],["G8","Rent received, building"],["G9","Rent received, land"],["G10","Interest received"],["G11","Resale of goods"],["G12","Subsidies"]],"H":[["H_1","Major basic item 1 (indigenous)"],["H_2","Major basic item 2"],["H_3","Major basic item 3"],["H_4","Major basic item 4"],["H_5","Major basic item 5"],["H_6","Major basic item 6"],["H_7","Major basic item 7"],["H_8","Major basic item 8"],["H_9","Major basic item 9"],["H_10","Major basic item 10"],["H_11","Other basic items (indigenous)"],["H_12","Total basic items (1 to 11)"],["H_13","Non-basic chemicals - all kinds"],["H_14","Packing items"],["H_15","Electricity own generated"],["H_16","Electricity purchased & consumed"],["H_17","Petrol, diesel, oil, lubricants consumed"],["H_18","Coal consumed"],["H_19","Gas consumed"],["H_20","Other fuel consumed"],["H_21","Consumable store"],["H_22","Total non-basic items (13 to 21)"],["H_23","Total inputs (12 + 22)"],["H_24","Additional requirement of electricity (unmet demand)"]],"I":[["I_1","Major imported item 1"],["I_2","Major imported item 2"],["I_3","Major imported item 3"],["I_4","Major imported item 4"],["I_5","Major imported item 5"],["I_6","Other imported items"],["I_7","Total imports consumed (1 to 6)"]],"J":[["J_1",""],["J_2",""],["J_3",""],["J_4",""],["J_5",""],["J_6",""],["J_7",""],["J_8",""],["J_9",""],["J_10",""],["J_11","Other products/by-products (aggregate)"],["J_12","Total (items 1 to 11)"],["J_13","Share (%) of products/by-products directly exported"]],"K":[["K_1","Factory used computer(s) during the year?"],["K_2","Factory used the internet during the year?"],["K_3","Factory has a website as on date of survey?"],["K_4","Factory received orders via the internet during the year?"],["K_5","Factory placed orders for business purpose via the internet?"],["K_6","Factory connected to internet via narrowband / fixed / mobile broadband?"],["K_7","Factory has a LAN as on date of survey?"],["K_manual_1","3.12.1 Block-K: item 1: Which of the following digital infrastructure have been used in the establishment during the ref"],["K_manual_2","3.12.2 Block-K: item 2: For what primary purpose(s) has the factory utilized smart sensors and connected IoT devices on "],["K_manual_3","3.12.3 Block-K: item 3: In which specific area(s) of the operations has the establishment actively used Artificial Intel"],["K_manual_4","3.12.4 Block-K: item 4: How does the factory describe the level of automation across the manufacturing processes during "],["K_manual_5","3.12.5 Block-K: item 5: How has the factory used robotics across the manufacturing processes during the reference period"],["K_manual_6","3.12.5 Block-K: item 6: What is the primary reason the factory does not adopt, or struggles to scale up, modern technolo"]],"L":[["L_1","Electrical saving?"],["L_2","Coal saving?"],["L_3","Oil saving?"],["L_4","Gas saving?"],["L_manual_1","3.13.1 Block-L: item 1: whether the establishment conducted energy audit or assessment during the reference period? The "],["L_manual_2","3.13.2 Block-L: item 2 : whether the establishment installed equipment or any retrofits for the primary purpose of impro"],["L_manual_3","3.13.3 Block-L: item 3: What is the main reason this establishment has not adopted energy efficiency measures? If the es"],["L_manual_4","3.13.4 Block-L: item 4: whether any on-site renewable energy source operational and powering the factory during the refe"],["L_manual_5","3.13.5 Block-L: item 5: what is (are) the primary type of renewable energy operational at the factory? (Select all that "],["L_manual_6","3.13.6 Block-L: item 6: what is the total installed capacity of the on-site renewable energy system(s) in the establishm"]],"P2":[["P2_1","Apr, 2025"],["P2_2","May, 2025"],["P2_3","Jun, 2025"],["P2_4","Jul, 2025"],["P2_5","Aug, 2025"],["P2_6","Sep, 2025"],["P2_7","Oct, 2025"],["P2_8","Nov, 2025"],["P2_9","Dec, 2025"],["P2_10","Jan, 2026"],["P2_11","Feb, 2026"],["P2_12","Mar, 2026"]]}'''
+ASI_JS = r'''const ITEMS=__ITEMS__;
+let mem={};try{mem=JSON.parse(localStorage.asi||'{}')}catch(e){}
+const list=document.querySelectorAll('select.asi'),key=s=>{const d=JSON.parse(s.dataset.row);return d[0]+'|'+d[1]+'|'+d[2]};
+for(const s of list){s.add(new Option('ASI item',''));
+for(const b in ITEMS){const g=document.createElement('optgroup');g.label='Block '+b;for(const[k,n]of ITEMS[b])g.append(new Option(k.replace('_','')+' '+n,k));s.append(g)}
+s.value=mem[key(s)]||'';s.onchange=()=>{mem[key(s)]=s.value;try{localStorage.asi=JSON.stringify(mem)}catch(e){}count()}}
+function count(){const bar=document.getElementById('blocks');if(!list.length){bar.textContent='';return}
+bar.replaceChildren(...Object.entries(ITEMS).map(([b,v])=>{const n=[...list].filter(s=>v.some(x=>x[0]===s.value)).length,c=document.createElement('span');c.textContent=(b=='P2'?'Part II':'Block '+b)+': '+n;if(n)c.className='has';return c}))}
+count();
+function asiCsv(){const q=v=>'"'+String(v).replace(/^(?=[=+@]|-(?![\d,.]+$))/,"'").replace(/"/g,'""')+'"',out=[['page','section','entry','column','value','item','original']];
+for(const s of list){if(!s.value)continue;const[p,i,label,am]=JSON.parse(s.dataset.row);for(const[h,v]of am)out.push([p,'TrueScan',label,h,v,s.value,i])}
+const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([out.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}));a.download='truescan_asi.csv';a.click()}'''
+
+
+def asi_script():
+    return ASI_JS.replace('__ITEMS__', ASI_ITEMS)
 
 
 def dashboard():
@@ -813,26 +847,41 @@ def dashboard():
                     f'<img loading="lazy" src="/page/{n}.png?v={STATE["version"]}" alt="Page {n + 1}">'
                     f'<div>{table(pg)}</div></div>')
     issues = ''.join(f'<li>{e(i)}</li>' for i in STATE['issues'])
-    excel = ('<a href="/excel">Download Excel</a> · <a href="/pdf">Download PDF</a>'
-             if STATE.get('file') else '')
+    excel = ('<a href="/excel">Download Excel</a>' if STATE.get('file') else '')
+    if STATE.get('file') and os.path.exists(os.path.splitext(STATE['file'])[0] + '.pdf'):
+        excel += ' · <a href="/pdf">Download PDF</a>'
+    if STATE.get('file'):
+        excel += ' · <button onclick="asiCsv()">Download ASI choices</button>'
     return f'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>TrueScan</title><style>:root{{color-scheme:light dark}}body{{font:13px Arial;margin:14px}}
+<title>TrueScan: ASI 2025-26</title><style>:root{{color-scheme:light dark;--bg:#eef5f4;--p:#fff;--t:#13233f;--g:#0f7b6c;--n:#16306b;--l:#bcd6d1}}
+@media(prefers-color-scheme:dark){{:root{{--bg:#0f1a24;--p:#172634;--t:#e6f0f2;--l:#2f4b55}}}}
+body{{font:14px "Noto Sans",Arial,sans-serif;margin:0;padding:0 14px 24px;background:var(--bg);color:var(--t)}}
+header{{margin:0 -14px;padding:16px;background:var(--n);color:#fff;border-bottom:6px solid var(--g)}}
+header h1{{margin:0;font:700 22px "Noto Serif",Georgia,serif}}header p{{margin:4px 0 0}}
+h2{{font-size:16px;border-left:5px solid var(--g);padding-left:8px}}h3{{font-size:14px}}
+.up{{background:var(--p);border:1px solid var(--l);padding:10px}}
+input,select,button{{font:inherit;padding:7px;border:1px solid var(--l);border-radius:4px;background:var(--p);color:var(--t);max-width:100%}}
+button{{background:var(--g);color:#fff;border:0;font-weight:700}}a{{color:var(--g)}}
+#blocks{{display:flex;flex-wrap:wrap;gap:4px;position:sticky;top:0;background:var(--bg);padding:6px 0;z-index:2}}
+#blocks span{{border:1px solid var(--l);background:var(--p);padding:4px 9px;border-radius:4px}}#blocks .has{{background:var(--g);color:#fff}}
 .pair{{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start}}.pair>*{{flex:1 1 420px;min-width:0}}
-img{{max-width:100%;background:#fff;border:1px solid #888}}.pair>div{{overflow-x:auto}}
-table{{border-collapse:collapse;table-layout:fixed}}td{{padding:2px 4px;white-space:nowrap}}
+img{{max-width:100%;background:#fff;border:1px solid var(--l)}}.pair>div{{overflow-x:auto;background:var(--p)}}
+table{{border-collapse:collapse;table-layout:fixed}}td{{padding:3px 5px;white-space:nowrap;border-bottom:1px solid var(--l)}}
 .MI{{outline:2px solid #d22}}.CH{{outline:1px dashed #d90}}</style>
+<header><h1>Annual Survey of Industries 2025-26</h1>
+<p>TrueScan: read a unit’s accounts and tag each line to a schedule item</p></header>
 <h2>{e(STATE["status"])}</h2>
-<p><input type="file" id="f" accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.bmp">
+<p class="up"><input type="file" id="f" accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.bmp">
 <input type="password" id="pw" placeholder="PDF password, if any">
 <input id="ins" size="38" placeholder="Instruction, e.g. balance sheet only" value="{e(STATE.get("instruction", ""))}">
 <button onclick="send()">Upload and compare</button> {excel}</p>
-<p>Only this browser can see your upload. It is deleted after an hour without use.</p><ul>{issues}</ul>{"".join(body)}
+<p>Only this browser can see your upload. It is deleted after an hour without use.</p><ul>{issues}</ul><div id="blocks"></div>{"".join(body)}
 <script>async function send(){{let x=f.files[0];if(!x)return;
 let r=await fetch('/upload',{{method:'POST',body:x,headers:{{'X-Name':encodeURIComponent(x.name),
 'X-Password':encodeURIComponent(pw.value),'X-Instruction':encodeURIComponent(ins.value)}}}});
 if(!r.ok)document.querySelector('h2').textContent=await r.text()}}
 setInterval(async()=>{{let v=await(await fetch('/version')).text();
-if(v!='{STATE["version"]}')location.reload()}},2000)</script>'''
+if(v!='{STATE["version"]}')location.reload()}},2000)</script><script>{asi_script()}</script>'''
 
 
 def remove_session(sid):
