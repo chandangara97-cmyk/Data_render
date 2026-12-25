@@ -75,6 +75,13 @@ def is_value(t):
 
 
 # ---------------- extraction ----------------
+def progress(stage, page=0, total=0):
+    """Note what the current job is doing, for the status bar."""
+    state = STATE.data()
+    old = state.get('progress') or {}
+    state['progress'] = {'stage': stage, 'page': page, 'total': total, 'start': old.get('start') or time.time()}
+
+
 def ocr_words(image):
     if not shutil.which('tesseract'):
         raise RuntimeError('Scanned page found: install Tesseract OCR')
@@ -272,8 +279,9 @@ def compare(xlsx, pdf_path, pages, password):
         doc = pypdfium2.PdfDocument(pdf_path, password=password)
     results = []
     squash = lambda t: ''.join(c for c in t if not c.isspace() and c.isprintable())
-    for pg in pages:
+    for k, pg in enumerate(pages, 1):
         n = pg['number']
+        progress('Checking entries', k, len(pages))
         ws = wb[f'Page {n}']
         page = doc[n - 1] if doc and not pg['ocr'] else None
         usable = page is not None and page.get_rotation() == 0 and page.get_bbox()[:2] == (0, 0)
@@ -504,13 +512,17 @@ def read_pages(path, password):
     """Yield (words, needs_ocr_review, reason) for each page of a PDF or image."""
     if path.lower().endswith(IMAGES):
         with Image.open(path) as img:
-            for frame in ImageSequence.Iterator(img):
+            total = getattr(img, 'n_frames', 1)
+            for n, frame in enumerate(ImageSequence.Iterator(img), 1):
+                progress('Reading', n, total)
                 picture = ImageOps.exif_transpose(frame.copy()).convert('RGB')
                 k = 842 / max(picture.size)
                 yield ocr_words(picture), True, 'image', (picture.width * k, picture.height * k), None
         return
     with pdfplumber.open(path, password=password) as pdf:
-        for page in pdf.pages:
+        total = len(pdf.pages)
+        for n, page in enumerate(pdf.pages, 1):
+            progress('Reading', n, total)
             size = (page.width, page.height)
             words = page.dedupe_chars().extract_words(x_tolerance=1.5)
             area = sum(max(0, i['x1'] - i['x0']) * max(0, i['bottom'] - i['top']) for i in page.images)
@@ -541,6 +553,7 @@ def convert(pdf_path, password='', instruction='', make_pdf=False):
         print(f'  page {n}: {how}')
     if not any(pg['rows'] for pg in pages):
         raise RuntimeError('No readable text found')
+    progress('Writing the Excel file')
     write_book(pages).save(temp)
     # centred headings now live in column A
     for pg in pages:
@@ -587,6 +600,7 @@ def convert(pdf_path, password='', instruction='', make_pdf=False):
     add_sheets(temp, pages, skipped)
     os.replace(temp, final)
     if make_pdf:                                   # a bad PDF copy must not hold back the checked Excel
+        progress('Making the PDF copy')
         try:
             write_pdf(os.path.splitext(final)[0] + '.pdf', pages)
         except Exception as err:
@@ -902,6 +916,7 @@ table{{border-collapse:collapse;table-layout:fixed}}td{{padding:3px 5px;white-sp
 <header><h1>Annual Survey of Industries 2025-26</h1>
 <p>TrueScan: read a unit’s accounts and tag each line to a schedule item</p></header>
 <h2>{e(STATE["status"])}</h2>
+<div id="pbox" hidden><progress id="pbar" max="1" style="width:100%;height:18px"></progress><p id="ptext"></p></div>
 <p class="up"><input type="file" id="f" accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.bmp">
 <input type="password" id="pw" placeholder="PDF password, if any">
 <input id="ins" size="38" placeholder="Instruction, e.g. balance sheet only" value="{e(STATE.get("instruction", ""))}">
@@ -912,7 +927,10 @@ let r=await fetch('/upload',{{method:'POST',body:x,headers:{{'X-Name':encodeURIC
 'X-Password':encodeURIComponent(pw.value),'X-Instruction':encodeURIComponent(ins.value)}}}});
 if(!r.ok)document.querySelector('h2').textContent=await r.text()}}
 setInterval(async()=>{{let v=await(await fetch('/version')).text();
-if(v!='{STATE["version"]}')location.reload()}},2000)</script><script>{asi_script()}</script>'''
+if(v!='{STATE["version"]}')location.reload();
+let p=await(await fetch('/progress',{{cache:'no-store'}})).json();pbox.hidden=!p.stage;if(!p.stage)return;
+if(p.total){{pbar.max=p.total;pbar.value=p.page-1}}else pbar.removeAttribute('value');
+ptext.textContent=p.stage+(p.total?' · page '+p.page+' of '+p.total:'')+' · '+Math.floor(p.seconds/60)+' min '+p.seconds%60+' s'}},2000)</script><script>{asi_script()}</script>'''
 
 
 def records():
@@ -946,6 +964,7 @@ def process(state):
     except Exception as err:
         state.update(status=f'Could not read this file: {err}', version=state['version'] + 1)
     finally:
+        state['progress'] = None
         JOBS.release()
 
 
@@ -1012,6 +1031,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(f.read())
         elif self.path == '/data':
             self.reply(json.dumps(records()).encode(), 'application/json')
+        elif self.path == '/progress':
+            now = STATE.data().get('progress')
+            now = dict(now, seconds=int(time.time() - now['start'])) if now else {}
+            self.reply(json.dumps(now).encode(), 'application/json')
         elif self.path == '/version':
             self.reply(str(STATE['version']).encode())
         elif page and int(page[1]) in [pg['number'] - 1 for pg in STATE['pages']]:
@@ -1055,7 +1078,7 @@ class Handler(BaseHTTPRequestHandler):
             f.write(self.rfile.read(size))
         state.update(path=path, password=unquote(self.headers.get('X-Password', '')), fresh=True,
                      instruction=unquote(self.headers.get('X-Instruction', '')), job=state['job'] + 1,
-                     pages=[], issues=[], file='', status=f'Reading {name}...', version=state['version'] + 1)
+                     pages=[], issues=[], file='', progress=None, status=f'Reading {name}...', version=state['version'] + 1)
         if self.server.online:
             threading.Thread(target=process, args=(state,), daemon=True).start()
         self.reply(b'ok')
@@ -1066,6 +1089,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def sync(path, password='', instruction='', make_pdf=False):
     job = STATE.get('job')
+    progress('Waiting for another file to finish')
     with PDF_LOCK:
         pages, issues, status, out, results = convert(path, password, instruction, make_pdf)
     if STATE.get('job') != job:            # uploaded again meanwhile: show the newer file
@@ -1077,6 +1101,7 @@ def sync(path, password='', instruction='', make_pdf=False):
         status += f' - {agreed} scanned entries read the same twice, {len(results) - matched - agreed} to check by eye'
     STATE.update(pages=pages, issues=issues, status=status, file=out, path=path, password=password,
                  version=STATE['version'] + 1, time=time.strftime('%H:%M:%S'))
+    STATE.data()['progress'] = None
     print(f'\n{status}\nSaved: {out}')
     for i in issues:
         print('  ! ' + i)
