@@ -907,6 +907,37 @@ def asi_script():
     return ASI_JS.replace('__ITEMS__', ASI_ITEMS)
 
 
+MINERU_PANEL = """<h2>MinerU scan</h2>
+<p>Choose a file in the box at the top, then <button onclick="mineru()" id="mub">Scan with MinerU</button></p>
+<p id="mus" role="status"></p>
+<iframe id="muo" sandbox="" title="MinerU result" hidden style="width:100%;height:75vh;border:1px solid var(--l);background:#fff"></iframe>
+<script>async function mineru(){const x=f.files[0];if(!x){mus.textContent='Choose a file first';return}
+mub.disabled=true;muo.hidden=true;const t=Date.now(),tick=setInterval(()=>mus.textContent='MinerU is reading '+x.name+' · '+Math.round((Date.now()-t)/1000)+' s',1000);
+try{const r=await fetch('/mineru',{method:'POST',body:x,headers:{'X-Name':encodeURIComponent(x.name)}}),body=await r.text();clearInterval(tick);
+if(r.ok){muo.srcdoc=body;muo.hidden=false;mus.textContent='Result for '+x.name+'. Check the figures against the original.'}else mus.textContent=body}
+catch(e){clearInterval(tick);mus.textContent='The scan did not finish. Check that TrueScan is still running.'}
+mub.disabled=false}</script>"""
+
+
+def mineru_html(path, folder):
+    """Run MinerU on one file and return its result as a small web page."""
+    tool = shutil.which('mineru-kit')
+    if not tool:
+        raise RuntimeError('MinerU is not installed. Run: pip install "mineru>=4.0,<5" markdown')
+    import markdown
+    out = os.path.join(folder, 'result.md')
+    run = subprocess.run([tool, 'parse', path, '-o', out, '--tier', os.environ.get('MINERU_TIER', 'standard')],
+                         capture_output=True, text=True, errors='replace', timeout=3600)
+    if run.returncode or not os.path.exists(out):
+        lines = (run.stderr or run.stdout).strip().splitlines()
+        raise RuntimeError(lines[-1] if lines else 'no result was produced')
+    with open(out, encoding='utf-8') as f:
+        body = markdown.markdown(f.read(), extensions=['tables'])
+    return ('<!doctype html><meta charset="utf-8"><style>body{font:14px Arial,sans-serif;margin:12px;'
+            'color:#13233f;background:#fff}table{border-collapse:collapse}td,th{border:1px solid #bcd6d1;'
+            'padding:3px 6px}img{display:none}</style>' + body)
+
+
 def dashboard():
     e = html.escape
     body = []
@@ -947,7 +978,7 @@ table{{border-collapse:collapse;table-layout:fixed}}td{{padding:3px 5px;white-sp
 <input type="password" id="pw" placeholder="PDF password, if any">
 <input id="ins" size="38" placeholder="Instruction, e.g. balance sheet only" value="{e(STATE.get("instruction", ""))}">
 <button onclick="send()">Upload and compare</button> {excel}</p>
-<p>Only this browser can see your upload. It is deleted after an hour without use.</p><p><a href="/unit">HR, balance sheet and other data</a></p><ul>{issues}</ul><div id="blocks"></div>{"".join(body)}
+<p>Only this browser can see your upload. It is deleted after an hour without use.</p><p><a href="/unit">HR, balance sheet and other data</a></p><ul>{issues}</ul>{MINERU_PANEL}<div id="blocks"></div>{"".join(body)}
 <script>async function send(){{let x=f.files[0];if(!x)return;
 let r=await fetch('/upload',{{method:'POST',body:x,headers:{{'X-Name':encodeURIComponent(x.name),
 'X-Password':encodeURIComponent(pw.value),'X-Instruction':encodeURIComponent(ins.value)}}}});
@@ -1119,6 +1150,27 @@ class Handler(BaseHTTPRequestHandler):
             if self.server.online:
                 JOBS.release()
 
+    def scan_mineru(self, name, size):
+        if (not self.local() or not 0 < size <= 25_000_000
+                or not name.lower().endswith(('.pdf',) + IMAGES)):
+            return self.reply(b'Choose a PDF or image up to 25 MB', 'text/plain', 400)
+        if self.server.online and not JOBS.acquire(blocking=False):
+            return self.reply(b'Server busy, try again in a minute', 'text/plain', 429)
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                path = os.path.join(folder, name)
+                with open(path, 'wb') as f:
+                    f.write(self.rfile.read(size))
+                try:
+                    page = mineru_html(path, folder)
+                except Exception as err:
+                    return self.reply(f'MinerU could not read this file: {err}'.encode(),
+                                      'text/plain; charset=utf-8', 500)
+                self.reply(page.encode('utf-8'))
+        finally:
+            if self.server.online:
+                JOBS.release()
+
     def do_POST(self):
         if not self.signed_in():
             return
@@ -1129,6 +1181,8 @@ class Handler(BaseHTTPRequestHandler):
         name = re.sub(r'[^\w. -]', '_', name)
         if self.path == '/extract':
             return self.extract_data(name, size)
+        if self.path == '/mineru':
+            return self.scan_mineru(name, size)
         if (not self.local() or self.path != '/upload' or not 0 < size <= 25_000_000
                 or not name.lower().endswith(('.pdf',) + IMAGES)):
             return self.reply(b'refused', code=400)
