@@ -99,6 +99,17 @@ def ocr_words(image):
     return out
 
 
+def read_figure(picture, box):
+    """Second reading of one figure, cut out of the scanned page."""
+    x0, top, x1, bottom = (v * 300 / 72 for v in box)
+    cut = picture.crop((int(x0) - 6, int(top) - 4, int(x1) + 6, int(bottom) + 4))
+    out = io.BytesIO()
+    cut.resize((cut.width * 2, cut.height * 2)).save(out, 'PNG')
+    run = subprocess.run(['tesseract', 'stdin', 'stdout', '--psm', '7', '-c',
+                          'tessedit_char_whitelist=0123456789,.()-%'], input=out.getvalue(), capture_output=True)
+    return run.stdout.decode(errors='ignore').strip()
+
+
 def phrases_by_line(words):
     lines = []
     for w in sorted(words, key=lambda w: (w['top'] + w['bottom']) / 2):
@@ -267,12 +278,19 @@ def compare(xlsx, pdf_path, pages, password):
         page = doc[n - 1] if doc and not pg['ocr'] else None
         usable = page is not None and page.get_rotation() == 0 and page.get_bbox()[:2] == (0, 0)
         textpage = page.get_textpage() if usable else None
+        picture = None
+        if pg['ocr'] and doc and shutil.which('tesseract') and doc[n - 1].get_rotation() == 0:
+            picture = doc[n - 1].render(scale=300 / 72).to_pil().convert('L')
         for i, row in enumerate(pg['rows'], 1):
             for j, p in sorted(row.items()):
                 cell = ws.cell(i, j + 1)
                 excel = show(cell.value, cell.number_format)
                 if textpage is None:
                     source, state = '', 'CHECK BY EYE'
+                    if picture and excel != '-' and is_value(excel):
+                        source = read_figure(picture, boxes(p)[0])
+                        if source.strip(' ,.:;|_') == excel:
+                            state = 'TWO READS AGREE'
                 else:
                     height = page.get_height()
                     source = ' '.join(textpage.get_text_bounded(x0 + .3, height - bottom + 1.5, x1 - .3,
@@ -470,7 +488,7 @@ def add_comparison(path, results):
     ws.freeze_panes = 'A2'
     ws.auto_filter.ref = ws.dimensions
     ok = wb.create_sheet('Matched')            # only entries proven equal to the PDF
-    for r in [('Page', 'Cell', 'Entry')] + [(n, c, x) for n, c, _, x, state in results if state == 'MATCH']:
+    for r in [('Page', 'Cell', 'Entry')] + [(n, c, x) for n, c, _, x, state in results if state in ('MATCH', 'TWO READS AGREE')]:
         ok.append([str(v) for v in r])
         for c in ok[ok.max_row]:
             c.data_type = 's'
@@ -766,6 +784,7 @@ def write_pdf(path, pages):
     doc = pypdfium2.PdfDocument(path)
     written = ''.join(doc[i].get_textpage().get_text_range() for i in range(len(doc)))
     doc.close()
+    written = written.replace('\x02', '-').replace('\ufffe', '-')
     expected = ''.join(p['text'] for pg in pages for r in pg['rows'] for p in r.values())
     got, want = fingerprint(written)[0], fingerprint(expected)[0]
     if got != want:
@@ -1052,7 +1071,10 @@ def sync(path, password='', instruction='', make_pdf=False):
     if STATE.get('job') != job:            # uploaded again meanwhile: show the newer file
         return
     matched = sum(r[-1] == 'MATCH' for r in results)
+    agreed = sum(r[-1] == 'TWO READS AGREE' for r in results)
     status += f' ({matched} of {len(results)} entries matched by position)'
+    if agreed:
+        status += f' - {agreed} scanned entries read the same twice, {len(results) - matched - agreed} to check by eye'
     STATE.update(pages=pages, issues=issues, status=status, file=out, path=path, password=password,
                  version=STATE['version'] + 1, time=time.strftime('%H:%M:%S'))
     print(f'\n{status}\nSaved: {out}')

@@ -7,7 +7,7 @@ body{font:14px Arial,sans-serif;margin:12px}
 input,select,button{font:inherit;padding:8px;margin:3px 0;max-width:100%}
 table{border-collapse:collapse;width:100%}
 td,th{border:1px solid #8886;padding:5px;text-align:left;word-break:break-word}
-.MISMATCH{background:#d334}.CHECK{background:#e903}
+.MISMATCH{background:#d334}.CHECK{background:#e903}.TWO{background:#2a53}
 a{margin-right:12px}
 </style></head><body>
 <h2>TrueScan Records</h2>
@@ -16,7 +16,7 @@ a{margin-right:12px}
 <input id="ins" placeholder="Instruction, e.g. balance sheet only">
 <button id="up">Upload and compare</button>
 <p id="st"></p><ul id="is"></ul><p id="dl"></p>
-<select id="flt"><option value="">All entries</option><option value="MATCH">Matched</option><option value="MISMATCH">Not matched</option><option value="CHECK BY EYE">Check by eye</option></select>
+<select id="flt"><option value="">All entries</option><option value="MATCH">Matched</option><option value="MISMATCH">Not matched</option><option value="TWO READS AGREE">Two reads agree</option><option value="CHECK BY EYE">Check by eye</option></select>
 <table><thead><tr><th>Page</th><th>Cell</th><th>Entry</th><th>Result</th></tr></thead><tbody id="tb"></tbody></table>
 <script>
 let data={entries:[],issues:[]},ver=null;
