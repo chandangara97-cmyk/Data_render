@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Pick each entry of a balance sheet or P&L: head, entry, values, ASI schedule head.
 
-Needs:  pip install pillow openpyxl pdfplumber   and the Tesseract OCR program
+Needs:  pip install -r requirements.txt   (PDF and photo pages are scanned by MinerU)
 Run:    python fetch_entries.py statement.jpg [more files] -o entries.xlsx
 """
 import argparse
-import io
 import re
-import subprocess
 from pathlib import Path
 
 from openpyxl import Workbook
+
+import mineru_scan
 
 AMOUNT = re.compile(r"\(?-?(?:\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+\.\d{2})\)?|(?<=\s)[-–—](?=\s|$)")
 # (words in the entry, ASI head). First match wins.
@@ -38,35 +38,9 @@ HEADS = r"^(revenue|income|expenses|tax expense|earnings per|assets|equity and l
 SKIP = r"\btotal (revenue|income|expense|asset|equity|liabilit)|^(total|sub.?total|particulars)|profit.{0,12}(before|for the|from)"
 
 
-WIDTHS = (2200, 3600)  # photos are read at two sizes
-
-
-def ocr(image_bytes):
-    run = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "6"],
-                         input=image_bytes, capture_output=True, check=True)
-    return run.stdout.decode("utf-8", "replace").splitlines()
-
-
-def png(image, width=2200):
-    image = image.convert("L")
-    if image.width < width:  # enlarge small photos so OCR can read the digits
-        image = image.resize((width, int(image.height * width / image.width)), 1)
-    out = io.BytesIO()
-    image.save(out, "PNG")
-    return out.getvalue()
-
-
-def lines_of(path, width):
-    if path.suffix.lower() != ".pdf":
-        from PIL import Image, ImageOps
-        return ocr(png(ImageOps.exif_transpose(Image.open(path)), width))
-    import pdfplumber
-    lines = []
-    with pdfplumber.open(path) as pdf:
-        for page in pdf.pages:
-            text = page.extract_text() or ""
-            lines += text.splitlines() if len(text) > 80 else ocr(png(page.to_image(resolution=300).original, width))
-    return lines
+def lines_of(path):
+    """Text lines of a PDF or photo, scanned by MinerU."""
+    return [line for page in mineru_scan.lines(path) for line in page]
 
 
 def clean(name):
@@ -143,7 +117,7 @@ def main():
     ws = wb.active
     ws.append(["File", "Head", "Entry", "Current year", "Previous year", "ASI schedule head", "Remark"])
     for f in args.files:
-        for row in check_totals([parse(lines_of(f, w), f.name) for w in WIDTHS], f.name):
+        for row in check_totals([parse(lines_of(f), f.name)], f.name):
             ws.append(row)
             print(" | ".join(str(v) for v in row[1:5] + row[6:] if v not in ("", None)))
     for col, width in zip("ABCDEFG", (22, 20, 45, 18, 18, 52, 10)):

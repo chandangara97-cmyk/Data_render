@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fetch HR records from Excel, CSV or PDF files into one Excel file.
 
-Install:  pip install pandas openpyxl xlrd pdfplumber
+Install:  pip install -r requirements.txt   (PDF pages are scanned by MinerU)
 Run:      python hr_fetch.py file1.xls file2.pdf some_folder -o hr_records.xlsx
 """
 import argparse
@@ -10,6 +10,8 @@ import re
 from pathlib import Path
 
 import pandas as pd
+
+import mineru_scan
 
 # field -> heading pattern. Order matters: specific before general.
 FIELDS = [
@@ -133,14 +135,8 @@ def read_tables(path):
     """Yield (sheet or page name, list of rows)."""
     ext = path.suffix.lower()
     if ext == ".pdf":
-        import pdfplumber
-        with pdfplumber.open(path) as pdf:
-            for i, page in enumerate(pdf.pages, 1):
-                rows = [r for t in page.extract_tables() for r in t]
-                if not rows:  # no ruled table: split text lines on wide gaps
-                    lines = (page.extract_text(layout=True) or "").splitlines()
-                    rows = [re.split(r"\s{2,}", ln.strip()) for ln in lines if ln.strip()]
-                yield f"page {i}", rows
+        for i, page in enumerate(mineru_scan.scan(path), 1):
+            yield f"page {i}", [row["cells"] for row in page]
     elif ext == ".csv":
         yield "csv", pd.read_csv(path, header=None, dtype=object, sep=None,
                                  engine="python").values.tolist()
@@ -154,7 +150,7 @@ def extract(path):
     try:
         for sheet, rows in read_tables(path):
             if not rows:
-                problems.append((path.name, sheet, "No readable text (scanned page? run OCR first)"))
+                problems.append((path.name, sheet, "No readable text by MinerU"))
                 continue
             joined = " ".join(text(c) for r in rows for c in r).lower()
             parser = parse_manday if "employed directly" in joined else parse_register

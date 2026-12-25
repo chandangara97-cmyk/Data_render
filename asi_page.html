@@ -1,7 +1,6 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ASI 2025-26 mapping desk</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <style>
 :root{color-scheme:light dark;--bg:#f3f6f4;--p:#fff;--t:#17251f;--a:#1d6b4f;--l:#c9d6cf;--w:#fff1c7}
 @media(prefers-color-scheme:dark){:root{--bg:#121a17;--p:#1b2622;--t:#e4eee9;--a:#6fd0a8;--l:#34463e;--w:#4a3d12}}
@@ -185,13 +184,7 @@ function staff(A,h,hi,src){
 }
 $('f').onchange=async e=>{for(const f of e.target.files){try{
  if(/json$/i.test(f.name)){const j=JSON.parse(await f.text());if(!j.records)throw Error('not an OCR extractor export');fromExtractor(j.records,f.name)}
- else if(/pdf$/i.test(f.name)){pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-  const d=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;let found=0;
-  for(let p=1;p<=d.numPages;p++){const t=await(await d.getPage(p)).getTextContent(),L={};
-   for(const i of t.items)if(i.str.trim())(L[Math.round(i.transform[5]/3)]??=[]).push(i);
-   U=findUnit(t.items.map(i=>i.str).join(' '));
-   for(const y of Object.keys(L).sort((a,b)=>b-a)){found++;add(L[y].sort((a,b)=>a.transform[4]-b.transform[4]).map(i=>i.str),f.name+' p'+p)}U=null}
-  if(!found)alert(f.name+' has no readable text. Run it through TrueScan and add the Excel.')}
+ else if(/pdf$/i.test(f.name))alert(f.name+': PDF pages are scanned only by MinerU. Upload it in TrueScan, then add the Excel here.');
  else{const w=XLSX.read(await f.arrayBuffer(),{raw:/csv$/i.test(f.name)});const first=XLSX.utils.sheet_to_json(w.Sheets[w.SheetNames[0]]);
   if(first[0]&&'entry'in first[0]&&'value'in first[0])fromExtractor(first,f.name);else{const P=w.SheetNames.filter(s=>/^Page \d+$/.test(s));for(const s of P.length?P:w.SheetNames){readSheet(w.Sheets[s],f.name+' / '+s);U=null}}}
 }catch(x){U=null;alert(f.name+': '+x.message)}}e.target.value='';draw()};

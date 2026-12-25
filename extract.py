@@ -4,7 +4,8 @@ from pathlib import Path
 import fetch_balance_sheet
 import fetch_fixed_assets
 import fetch_other
-from fetch_entries import WIDTHS, check_totals, lines_of, ocr, parse, png
+import mineru_scan
+from fetch_entries import check_totals, parse
 from hr_fetch import parse_manday, parse_register, read_tables
 
 TABLE = {"salary": parse_register, "manday": parse_manday,
@@ -20,22 +21,11 @@ def clean(rows):
 def balance(path):
     """Yield progress and entries one sheet or page at a time."""
     fb, ext = fetch_balance_sheet, path.suffix.lower()
-    if ext == ".pdf":
-        import pdfplumber
-        with pdfplumber.open(path) as pdf:
-            for i, page in enumerate(pdf.pages, 1):
-                yield {"status": f"Reading page {i} of {len(pdf.pages)}"}
-                words = page.extract_text() or ""
-                lines = words.splitlines() if len(words) > 80 else ocr(png(page.to_image(resolution=300).original))
-                reads = [parse(lines, f"{path.name} p{i}")]
-                yield {"rows": [dict(zip(fb.COLUMNS, r)) for r in check_totals(reads, path.name)]}
-    elif ext in PHOTO:
-        reads = []
-        for n, width in enumerate(WIDTHS, 1):
-            yield {"status": f"Reading the photo, pass {n} of {len(WIDTHS)}"}
-            reads.append(parse(lines_of(path, width), path.name))
-        yield {"status": "Checking totals"}
-        yield {"rows": [dict(zip(fb.COLUMNS, r)) for r in check_totals(reads, path.name)]}
+    if ext == ".pdf" or ext in PHOTO:
+        yield {"status": "Scanning with MinerU"}
+        for i, lines in enumerate(mineru_scan.lines(path), 1):
+            reads = [parse(lines, f"{path.name} p{i}")]
+            yield {"rows": [dict(zip(fb.COLUMNS, r)) for r in check_totals(reads, path.name)]}
     else:
         for sheet, table in read_tables(path):
             yield {"status": f"Reading sheet {sheet}"}

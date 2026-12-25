@@ -1,13 +1,24 @@
 # TrueScan
 
-Converts PDF or image statements to Excel (and a text PDF), compares digital PDF entries
-with the original by position, and shows the results on a web page.
+Converts PDF or image statements to Excel (and a text PDF) and shows the results on a web page.
+
+**All PDF pages and images are scanned by [MinerU](https://github.com/opendatalab/MinerU), and by nothing else.**
+There is no fallback reader, so every result is marked "needs review".
+
+## MinerU server
+On a machine with enough memory (a GPU is best):
+
+    pip install "mineru[torch]"
+    mineru-api --host 0.0.0.0 --port 8000 --api-key CHOOSE_A_KEY
+
+In TrueScan set `MINERU_API_URL` to that address and `MINERU_API_KEY` to the key. Use HTTPS over the
+internet, because your documents are sent to it.
 
 ## Run on your computer
     pip install -r requirements.txt
     python truescan.py
 
-Scanned pages and images also need Tesseract OCR. Their results are marked "needs review".
+Set `MINERU_API_URL` first (or install `mineru[torch]` here to scan on this computer).
 
 ## Run online (Render, Docker)
 1. Create a Web Service from this repository and choose Docker.

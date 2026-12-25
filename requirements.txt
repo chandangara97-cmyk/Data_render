@@ -1,6 +1,7 @@
-pdfplumber
+mineru>=4.5.2,<4.6
 openpyxl
 reportlab
 pandas
 xlrd
 pillow
+pypdfium2

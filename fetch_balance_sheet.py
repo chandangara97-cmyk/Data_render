@@ -2,7 +2,7 @@
 """Balance sheet / profit and loss from Excel, CSV, PDF or photo: head, entry, values, ASI head."""
 from pathlib import Path
 
-from fetch_entries import WIDTHS, check_totals, lines_of, parse
+from fetch_entries import check_totals, lines_of, parse
 from hr_fetch import read_tables, text
 
 COLUMNS = ["file", "head", "entry", "current_year", "previous_year", "asi_head", "remark"]
@@ -19,8 +19,7 @@ def from_file(path, name=None):
         for sheet, rows in read_tables(path):
             out += check_totals([parse([as_line(r) for r in rows], f"{name} / {sheet}")], name)
     else:
-        widths = WIDTHS if path.suffix.lower() != ".pdf" else WIDTHS[:1]
-        out = check_totals([parse(lines_of(path, w), name) for w in widths], name)
+        out = check_totals([parse(lines_of(path), name)], name)
     return [dict(zip(COLUMNS, r)) for r in out]
 
 
