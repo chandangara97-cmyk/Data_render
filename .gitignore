@@ -13,3 +13,9 @@ uploads/
 *.bmp
 .env
 __pycache__/
+.clean/
+inbox/
+results/
+duplicates.csv
+synced_values.csv
+.decisions.json
