@@ -7,12 +7,13 @@
   python truescan.py Input.pdf --once      convert and exit
   python truescan.py Input.pdf --once --instruction "balance sheet only" --pdf
       instructions: balance sheet | profit and loss | without schedules | financial only
-  python truescan.py --online              web server; set TRUESCAN_PASSWORD (use behind HTTPS)
+  python truescan.py --online              web server, private workspace per browser (use behind HTTPS)
+                                           optional: set TRUESCAN_PASSWORD to require sign-in
   python truescan.py scan.jpg --once       JPG, PNG and TIFF also work
   python truescan.py locked.pdf --password SECRET
 """
 import argparse, base64, csv, hashlib, hmac, html, io, json, os, re, shutil, struct, subprocess, sys
-import tempfile, threading, time, webbrowser
+import tempfile, threading, time, webbrowser, secrets
 from urllib.parse import unquote
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -36,7 +37,33 @@ INDIAN = re.compile(r'^\d{1,2}(,\d\d)+,\d{3}$')
 INDIAN_D = re.compile(r'^\d{1,2}(,\d\d)+,\d{3}\.\d\d$')
 IN_FMT = '[>=10000000]##\\,##\\,##\\,##0;[>=100000]##\\,##\\,##0;##,##0'
 IN_FMT_D = '[>=10000000]##\\,##\\,##\\,##0.00;[>=100000]##\\,##\\,##0.00;##,##0.00'
-STATE = {'status': 'Starting', 'pages': [], 'issues': [], 'version': 0, 'time': ''}
+CURRENT = threading.local()       # which visitor's workspace this thread is serving
+SESSIONS = {}                     # online mode: one private workspace per browser
+IDLE_LIMIT, MAX_SESSIONS, MAX_JOBS = 3600, 30, 3
+JOBS = threading.BoundedSemaphore(MAX_JOBS)
+
+
+def blank_state():
+    return {'status': 'Upload a PDF or image', 'pages': [], 'issues': [], 'version': 0, 'time': '',
+            'instruction': '', 'job': 0, 'seen': time.time()}
+
+
+LOCAL_STATE = blank_state()
+
+
+class Workspace:
+    """Behaves like a dictionary holding the current visitor's files and results."""
+    def data(self):
+        return getattr(CURRENT, 'state', LOCAL_STATE)
+
+    def __getattr__(self, name):
+        return getattr(self.data(), name)
+
+    def __getitem__(self, key):
+        return self.data()[key]
+
+
+STATE = Workspace()
 
 
 PDF_LOCK = threading.RLock()      # the PDF engine must not be used by two threads at once
@@ -798,15 +825,54 @@ table{{border-collapse:collapse;table-layout:fixed}}td{{padding:2px 4px;white-sp
 <p><input type="file" id="f" accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.bmp">
 <input type="password" id="pw" placeholder="PDF password, if any">
 <input id="ins" size="38" placeholder="Instruction, e.g. balance sheet only" value="{e(STATE.get("instruction", ""))}">
-<button onclick="send()">Upload and compare</button> {excel}</p><ul>{issues}</ul>{"".join(body)}
+<button onclick="send()">Upload and compare</button> {excel}</p>
+<p>Only this browser can see your upload. It is deleted after an hour without use.</p><ul>{issues}</ul>{"".join(body)}
 <script>async function send(){{let x=f.files[0];if(!x)return;
-await fetch('/upload',{{method:'POST',body:x,headers:{{'X-Name':encodeURIComponent(x.name),
-'X-Password':encodeURIComponent(pw.value),'X-Instruction':encodeURIComponent(ins.value)}}}})}}
+let r=await fetch('/upload',{{method:'POST',body:x,headers:{{'X-Name':encodeURIComponent(x.name),
+'X-Password':encodeURIComponent(pw.value),'X-Instruction':encodeURIComponent(ins.value)}}}});
+if(!r.ok)document.querySelector('h2').textContent=await r.text()}}
 setInterval(async()=>{{let v=await(await fetch('/version')).text();
 if(v!='{STATE["version"]}')location.reload()}},2000)</script>'''
 
 
+def remove_session(sid):
+    state = SESSIONS.pop(sid, None)
+    if state:
+        shutil.rmtree(os.path.join('uploads', sid), ignore_errors=True)
+
+
+def clean_up():
+    """Delete workspaces nobody has used for an hour."""
+    for sid, state in list(SESSIONS.items()):
+        if time.time() - state['seen'] > IDLE_LIMIT:
+            remove_session(sid)
+
+
+def process(state):
+    CURRENT.state = state
+    try:
+        sync(state['path'], state['password'], state['instruction'], True)
+    except Exception as err:
+        state.update(status=f'Could not read this file: {err}', version=state['version'] + 1)
+    finally:
+        JOBS.release()
+
+
 class Handler(BaseHTTPRequestHandler):
+    def workspace(self):
+        """Online, each browser gets a random secret cookie and sees only its own files."""
+        self.cookie = None
+        if not self.server.online:
+            CURRENT.state = LOCAL_STATE
+            return
+        found = re.search(r'(?:^|; )ts=([A-Za-z0-9_-]{32})', self.headers.get('Cookie', ''))
+        self.sid = found[1] if found else secrets.token_urlsafe(24)
+        if not found:
+            secure = '; Secure' if self.headers.get('X-Forwarded-Proto') == 'https' else ''
+            self.cookie = f'ts={self.sid}; Path=/; HttpOnly; SameSite=Strict{secure}'
+        CURRENT.state = SESSIONS.get(self.sid) or blank_state()
+        CURRENT.state['seen'] = time.time()
+
     def signed_in(self):
         """Online mode: every request needs the shared password."""
         password = self.server.password
@@ -828,13 +894,17 @@ class Handler(BaseHTTPRequestHandler):
         port = self.server.server_address[1]
         hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
         origin = self.headers.get('Origin')
-        if self.server.password:           # public address: the page and the request must share it
+        if self.server.online:             # public address: the page and the request must share it
             return not origin or origin.split('//')[-1] == self.headers.get('Host')
         return self.headers.get('Host') in hosts and (not origin or origin.split('//')[-1] in hosts)
 
     def reply(self, data, kind='text/html; charset=utf-8', code=200, extra=None):
         self.send_response(code)
-        for k, v in {'Content-Type': kind, 'Content-Length': str(len(data)), **(extra or {})}.items():
+        headers = {'Content-Type': kind, 'Content-Length': str(len(data)), 'Cache-Control': 'no-store',
+                   **(extra or {})}
+        if getattr(self, 'cookie', None):
+            headers['Set-Cookie'] = self.cookie
+        for k, v in headers.items():
             self.send_header(k, v)
         self.end_headers()
         self.wfile.write(data)
@@ -844,6 +914,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not self.local():
             return self.reply(b'refused', code=403)
+        self.workspace()
         page = re.match(r'/page/(\d+)\.png', self.path)
         if self.path == '/version':
             self.reply(str(STATE['version']).encode())
@@ -865,19 +936,32 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.signed_in():
             return
+        self.workspace()
+        clean_up()
         size = int(self.headers.get('Content-Length', 0))
         name = os.path.basename(unquote(self.headers.get('X-Name', '')).replace('\\', '/'))
         name = re.sub(r'[^\w. -]', '_', name)
-        if (not self.local() or self.path != '/upload' or not 0 < size <= 100_000_000
+        if (not self.local() or self.path != '/upload' or not 0 < size <= 25_000_000
                 or not name.lower().endswith(('.pdf',) + IMAGES)):
             return self.reply(b'refused', code=400)
-        os.makedirs('uploads', exist_ok=True)
-        path = os.path.join('uploads', name)
+        state, folder = CURRENT.state, 'uploads'
+        if self.server.online:
+            if self.sid not in SESSIONS and len(SESSIONS) >= MAX_SESSIONS:
+                return self.reply(b'Server busy, try again later', code=429)
+            if not JOBS.acquire(blocking=False):
+                return self.reply(b'Server busy, try again in a minute', code=429)
+            SESSIONS[self.sid] = state
+            shutil.rmtree(os.path.join('uploads', self.sid), ignore_errors=True)
+            folder = os.path.join('uploads', self.sid, str(state['job'] + 1))
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, name)
         with open(path, 'wb') as f:
             f.write(self.rfile.read(size))
-        STATE.update(path=path, password=unquote(self.headers.get('X-Password', '')), fresh=True,
-                     instruction=unquote(self.headers.get('X-Instruction', '')),
-                     pages=[], issues=[], file='', status=f'Reading {name}...', version=STATE['version'] + 1)
+        state.update(path=path, password=unquote(self.headers.get('X-Password', '')), fresh=True,
+                     instruction=unquote(self.headers.get('X-Instruction', '')), job=state['job'] + 1,
+                     pages=[], issues=[], file='', status=f'Reading {name}...', version=state['version'] + 1)
+        if self.server.online:
+            threading.Thread(target=process, args=(state,), daemon=True).start()
         self.reply(b'ok')
 
     def log_message(self, *a):
@@ -885,9 +969,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def sync(path, password='', instruction='', make_pdf=False):
+    job = STATE.get('job')
     with PDF_LOCK:
         pages, issues, status, out, results = convert(path, password, instruction, make_pdf)
-    if STATE.get('fresh'):                 # someone uploaded again meanwhile: show the newer file
+    if STATE.get('job') != job:            # uploaded again meanwhile: show the newer file
         return
     matched = sum(r[-1] == 'MATCH' for r in results)
     status += f' ({matched} of {len(results)} entries matched by position)'
@@ -922,10 +1007,18 @@ def main():
             sys.exit(str(err))
         sys.exit(1 if STATE['status'].startswith('REJECTED') else 0)
     password = os.environ.get('TRUESCAN_PASSWORD', '') if args.online else ''
-    if args.online and len(password) < 12:
-        sys.exit('Set TRUESCAN_PASSWORD to at least 12 characters before going online')
+    if password and len(password) < 12:
+        sys.exit('TRUESCAN_PASSWORD must be at least 12 characters (or leave it unset)')
     server = ThreadingHTTPServer(('0.0.0.0' if args.online else '127.0.0.1', args.port), Handler)
-    server.password = password
+    server.password, server.online = password, args.online
+    if args.online:
+        shutil.rmtree('uploads', ignore_errors=True)     # nothing survives a restart
+
+        def sweeper():
+            while True:
+                time.sleep(300)
+                clean_up()
+        threading.Thread(target=sweeper, daemon=True).start()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f'http://127.0.0.1:{args.port}'
     print(f'Dashboard: {url}   (Ctrl+C to stop)')
