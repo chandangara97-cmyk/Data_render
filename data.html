@@ -10,6 +10,9 @@ input,select,button{font:inherit;padding:8px;margin:3px 0;max-width:100%;backgro
 button{background:var(--g);color:#fff;border:0}
 .wrap{overflow-x:auto;background:var(--p)}table{border-collapse:collapse;width:100%}
 td,th{border:1px solid var(--l);padding:5px;text-align:left}.n{text-align:right;white-space:nowrap}
+#now{font-weight:700;color:var(--g);min-height:1.3em;position:sticky;top:0;background:var(--bg);margin:0;padding:4px 0}
+.new{animation:in .9s ease-out}@keyframes in{from{background:#0f7b6c99;opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.new{animation:none}}
 .warn{background:#e9930033}
 </style></head><body>
 <h1>Unit data</h1>
@@ -23,39 +26,78 @@ td,th{border:1px solid var(--l);padding:5px;text-align:left}.n{text-align:right;
 </select>
 <input type="file" id="file" accept=".xls,.xlsx,.xlsm,.csv,.pdf,.jpg,.jpeg,.png,.tif,.tiff,.bmp">
 <button id="go">Extract data</button>
-<p id="st">Choose the kind of data and a file. Photos work for balance sheets only.</p>
-<p><input id="find" placeholder="Search in results"> <button id="csv">Download CSV</button></p>
+<p id="now" aria-live="off"></p>
+<p id="st" role="status">Choose the kind of data and a file. Photos work for balance sheets only.</p>
+<p><input id="find" placeholder="Search in results"> <button id="csv">Download CSV</button> <label><input type="checkbox" id="follow" checked> Follow new rows</label></p>
 <div class="wrap"><table id="t"></table></div>
 <script>
-const sets={};
-const names={current_year:'Current year',previous_year:'Previous year',asi_head:'ASI schedule head'};
-function draw(){
-  const d=sets[kind.value],q=find.value.toLowerCase();t.replaceChildren();
-  if(!d)return;
-  const add=(cells,tag,warn)=>{const tr=t.insertRow();if(warn)tr.className='warn';
-    for(const v of cells){const c=document.createElement(tag);
-      if(typeof v==='number'){c.className='n';c.textContent=v.toLocaleString('en-IN')}else c.textContent=v??'';tr.append(c)}};
-  add(d.columns.map(c=>names[c]||c.replace(/_/g,' ')),'th');
-  d.rows.filter(r=>r.join(' ').toLowerCase().includes(q)).forEach(r=>add(r,'td',/check|not tally/i.test(r.join(' '))));
+const sets={},names={current_year:'Current year',previous_year:'Previous year',asi_head:'ASI schedule head'};
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const warn=r=>/check:|not tally/i.test(Object.values(r).join(' '));
+const hit=r=>Object.values(r).join(' ').toLowerCase().includes(find.value.toLowerCase());
+let busy=false;
+function addRow(d,r,fresh){
+  const tr=t.insertRow();tr.className=(warn(r)?'warn ':'')+(fresh?'new':'');
+  for(const k of d.columns){const v=r[k],c=tr.insertCell();
+    if(typeof v==='number'){c.className='n';c.textContent=v.toLocaleString('en-IN')}else c.textContent=v??''}
+  return tr;
 }
-kind.onchange=()=>{st.textContent=sets[kind.value]?sets[kind.value].rows.length+' rows':'No data of this kind yet.';draw()};
+function draw(){
+  const d=sets[kind.value];t.replaceChildren();
+  if(!d||!d.columns.length)return;
+  const h=t.insertRow();for(const k of d.columns){const c=document.createElement('th');c.textContent=names[k]||k.replace(/_/g,' ');h.append(c)}
+  d.rows.slice(0,d.shown).filter(hit).forEach(r=>addRow(d,r));
+}
+// show queued rows one after another, faster when many are waiting
+function play(k,d){
+  return new Promise(done=>{(function step(){
+    if(d.shown>=d.rows.length){if(d.finished)return done();return setTimeout(step,100)}
+    let n=still?d.rows.length:Math.max(1,Math.ceil((d.rows.length-d.shown)/60)),last;
+    while(n--&&d.shown<d.rows.length){
+      const r=d.rows[d.shown++],grew=Object.keys(r).filter(c=>!d.columns.includes(c));
+      d.columns.push(...grew);
+      if(kind.value!==k)continue;
+      if(grew.length)draw();else if(hit(r))last=addRow(d,r,true);
+      now.textContent='Entry '+d.shown+': '+(r.entry||r.asset||r.name||r.category||r.column_1||'')+
+        (r.current_year!=null?' = '+r.current_year.toLocaleString('en-IN'):'');
+    }
+    if(last&&follow.checked)last.scrollIntoView({block:'nearest'});
+    setTimeout(step,120);
+  })()});
+}
+kind.onchange=()=>{draw();if(!busy)st.textContent=sets[kind.value]?sets[kind.value].shown+' rows':'No data of this kind yet.'};
 find.oninput=draw;
 go.onclick=async()=>{
   const x=file.files[0],k=kind.value;
   if(!x){st.textContent='Choose a file first';return}
-  st.textContent='Reading… photos can take a minute';go.disabled=true;
+  const d=sets[k]={columns:[],rows:[],shown:0,finished:false};
+  busy=true;go.disabled=true;now.textContent='';st.textContent='Uploading…';draw();
+  const playing=play(k,d);let complete=false,error='';
   try{
     const r=await fetch('/extract',{method:'POST',body:x,headers:{'X-Name':encodeURIComponent(x.name),'X-Kind':k}});
-    if(!r.ok){st.textContent=await r.text();return}
-    sets[k]=await r.json();kind.value=k;draw();
-    st.textContent=sets[k].rows.length?sets[k].rows.length+' rows. Check them against your file.':'Nothing recognised. Try “Other data” to see every row.';
-  }catch(e){st.textContent='Cannot reach the server.'}finally{go.disabled=false}
+    if(!r.ok)error=await r.text();
+    else{
+      const reader=r.body.getReader(),dec=new TextDecoder();let buf='';
+      for(;;){
+        const{value,done}=await reader.read();if(done)break;
+        buf+=dec.decode(value,{stream:true});const lines=buf.split('\n');buf=lines.pop();
+        for(const line of lines){const e=JSON.parse(line);
+          if(e.status)st.textContent=e.status+'…';
+          if(e.rows)d.rows.push(...e.rows);
+          if(e.error)error=e.error;
+          if(e.done)complete=true}
+      }
+    }
+  }catch(e){error='Connection lost.'}
+  d.finished=true;await playing;busy=false;go.disabled=false;
+  st.textContent=error||(!complete?'Stopped early. The results are incomplete.':
+    d.rows.length?'Finished: '+d.rows.length+' rows. Check them against your file.':'Nothing recognised. Try “Other data”.');
 };
 csv.onclick=()=>{
-  const d=sets[kind.value];if(!d){st.textContent='Extract a file first';return}
+  const d=sets[kind.value];if(!d||busy){st.textContent='Wait for extraction to finish, or extract a file first';return}
   const q=v=>'"'+String(v??'').replace(typeof v==='number'?/$^/:/^(?=[=+\-@])/,"'").replace(/"/g,'""')+'"';
   const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob(['\ufeff'+[d.columns,...d.rows].map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}));
+  a.href=URL.createObjectURL(new Blob(['\ufeff'+[d.columns,...d.rows.map(r=>d.columns.map(c=>r[c]))].map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}));
   a.download=kind.value+'.csv';a.click();
 };
 </script></body></html>

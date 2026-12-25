@@ -1067,11 +1067,29 @@ class Handler(BaseHTTPRequestHandler):
                 path = os.path.join(folder, name or 'upload')
                 with open(path, 'wb') as f:
                     f.write(self.rfile.read(size))
-                with PDF_LOCK:
-                    result = extract.extract(self.headers.get('X-Kind', ''), path)
-            self.reply(json.dumps(result, default=str).encode(), 'application/json')
-        except Exception as err:
-            self.reply(f'Could not read this file: {err}'.encode(), code=400)
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/x-ndjson')
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('X-Accel-Buffering', 'no')
+                if self.cookie:
+                    self.send_header('Set-Cookie', self.cookie)
+                self.end_headers()
+                events = extract.stream(self.headers.get('X-Kind', ''), path)
+                try:
+                    while True:
+                        with PDF_LOCK:             # held while reading, not while sending
+                            event = next(events, None)
+                        if event is None:
+                            break
+                        self.wfile.write((json.dumps(event, default=str) + '\n').encode())
+                        self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                except Exception as err:
+                    self.wfile.write((json.dumps({'error': f'Could not read this file: {err}'}) + '\n').encode())
+                finally:
+                    with PDF_LOCK:
+                        events.close()
         finally:
             if self.server.online:
                 JOBS.release()
