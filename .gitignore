@@ -1,0 +1,12 @@
+# never commit client documents, outputs or secrets
+uploads/
+*.pdf
+*.xlsx
+*.jpg
+*.jpeg
+*.png
+*.tif
+*.tiff
+*.bmp
+.env
+__pycache__/
