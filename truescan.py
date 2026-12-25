@@ -814,6 +814,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.signed_in():
             return
+        # Require Origin on browser POSTs in online mode to block cross-site uploads.
+        if self.server.online and not self.headers.get('Origin'):
+            return self.reply(b'Origin header required', code=403)
         self.workspace()
         clean_up()
         size = int(self.headers.get('Content-Length', 0))
@@ -888,8 +891,8 @@ def main():
             sys.exit(str(err))
         sys.exit(1 if STATE['status'].startswith('REJECTED') else 0)
     password = os.environ.get('TRUESCAN_PASSWORD', '') if args.online else ''
-    if password and len(password) < 12:
-        sys.exit('TRUESCAN_PASSWORD must be at least 12 characters (or leave it unset)')
+    if args.online and len(password) < 12:
+        sys.exit('Online mode requires TRUESCAN_PASSWORD with at least 12 characters')
     server = ThreadingHTTPServer(('0.0.0.0' if args.online else '127.0.0.1', args.port), Handler)
     server.password, server.online = password, args.online
     if args.online:
