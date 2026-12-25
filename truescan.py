@@ -469,6 +469,16 @@ def add_comparison(path, results):
         c.font = Font(bold=True)
     ws.freeze_panes = 'A2'
     ws.auto_filter.ref = ws.dimensions
+    ok = wb.create_sheet('Matched')            # only entries proven equal to the PDF
+    for r in [('Page', 'Cell', 'Entry')] + [(n, c, x) for n, c, _, x, state in results if state == 'MATCH']:
+        ok.append([str(v) for v in r])
+        for c in ok[ok.max_row]:
+            c.data_type = 's'
+    for letter, w in zip('ABC', (7, 7, 70)):
+        ok.column_dimensions[letter].width = w
+    for c in ok[1]:
+        c.font = Font(bold=True)
+    ok.freeze_panes = 'A2'
     wb.save(path)
 
 
