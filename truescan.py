@@ -19,6 +19,7 @@ from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import extract
+from align import align
 import pdfplumber
 import pypdfium2                      # second, independent PDF engine (ships with pdfplumber)
 from pdfminer.pdftypes import resolve1
@@ -118,10 +119,30 @@ def read_figure(picture, box):
     return run.stdout.decode(errors='ignore').strip()
 
 
+def page_tilt(words):
+    """Slope of the text lines: the one that lines the most words up. 0 for a straight page."""
+    pts = [((w['x0'] + w['x1']) / 2, (w['top'] + w['bottom']) / 2) for w in words]
+
+    def score(slope):
+        bins = Counter()
+        for x, y in pts:
+            v = (y - slope * x) / 3
+            bins[int(v)] += 1
+            bins[int(v + .5) + 100000] += 1          # second, shifted set of bins
+        return sum(n * n for n in bins.values())
+
+    if len(pts) < 20:
+        return 0
+    best = max((i / 1000 for i in range(-60, 61)), key=lambda t: (score(t), -abs(t)))
+    return best if score(best) > 1.08 * score(0) else 0
+
+
 def phrases_by_line(words):
+    tilt = page_tilt(words)
+    level = lambda w: (w['top'] + w['bottom']) / 2 - tilt * (w['x0'] + w['x1']) / 2
     lines = []
-    for w in sorted(words, key=lambda w: (w['top'] + w['bottom']) / 2):
-        mid = (w['top'] + w['bottom']) / 2
+    for w in sorted(words, key=level):
+        mid = level(w)
         if lines and abs(mid - lines[-1][0]) < 4:
             lines[-1][1].append(w)
         else:
@@ -528,6 +549,8 @@ def read_pages(path, password):
             words = page.dedupe_chars().extract_words(x_tolerance=1.5)
             area = sum(max(0, i['x1'] - i['x0']) * max(0, i['bottom'] - i['top']) for i in page.images)
             scanned = area > 0.5 * page.width * page.height
+            if scanned:     # keep the OCR layer's own order, so letters of two lines never mix
+                words = page.dedupe_chars().extract_words(x_tolerance=1.5, use_text_flow=True)
             if not words or (scanned and len(words) < 30):
                 yield ocr_words(page.to_image(resolution=300).original), True, 'scan', size, page
             elif scanned:       # searchable scan: its hidden text is someone else's OCR
@@ -814,7 +837,9 @@ def page_png(n):
 
 
 def render_page(n):
-    path, password = STATE.get('path', ''), STATE.get('password', '')
+    path, password = STATE.get('shown') or STATE.get('path', ''), STATE.get('password', '')
+    if path != STATE.get('path', ''):
+        password = ''
     if path.lower().endswith(IMAGES):
         with Image.open(path) as img:
             img.seek(n)
@@ -1135,7 +1160,13 @@ def sync(path, password='', instruction='', make_pdf=False):
     job = STATE.get('job')
     progress('Waiting for another file to finish')
     with PDF_LOCK:
-        pages, issues, status, out, results = convert(path, password, instruction, make_pdf)
+        progress('Turning the pages upright')
+        try:
+            shown = align(path, password)
+        except Exception as err:                 # read the file as it came
+            shown = path
+            print(f'  could not align: {err}')
+        pages, issues, status, out, results = convert(shown, password if shown == path else '', instruction, make_pdf)
     if STATE.get('job') != job:            # uploaded again meanwhile: show the newer file
         return
     matched = sum(r[-1] == 'MATCH' for r in results)
@@ -1143,7 +1174,7 @@ def sync(path, password='', instruction='', make_pdf=False):
     status += f' ({matched} of {len(results)} entries matched by position)'
     if agreed:
         status += f' - {agreed} scanned entries read the same twice, {len(results) - matched - agreed} to check by eye'
-    STATE.update(pages=pages, issues=issues, status=status, file=out, path=path, password=password,
+    STATE.update(pages=pages, issues=issues, status=status, file=out, path=path, shown=shown, password=password,
                  version=STATE['version'] + 1, time=time.strftime('%H:%M:%S'))
     STATE.data()['progress'] = None
     print(f'\n{status}\nSaved: {out}')
