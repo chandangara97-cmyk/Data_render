@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TrueScan Records</title>
+<style>
+:root{color-scheme:light dark}
+body{font:14px Arial,sans-serif;margin:12px}
+input,select,button{font:inherit;padding:8px;margin:3px 0;max-width:100%}
+table{border-collapse:collapse;width:100%}
+td,th{border:1px solid #8886;padding:5px;text-align:left;word-break:break-word}
+.MISMATCH{background:#d334}.CHECK{background:#e903}
+a{margin-right:12px}
+</style></head><body>
+<h2>TrueScan Records</h2>
+<input type="file" id="f" accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.bmp">
+<input type="password" id="pw" placeholder="PDF password, if any">
+<input id="ins" placeholder="Instruction, e.g. balance sheet only">
+<button id="up">Upload and compare</button>
+<p id="st"></p><ul id="is"></ul><p id="dl"></p>
+<select id="flt"><option value="">All entries</option><option value="MATCH">Matched</option><option value="MISMATCH">Not matched</option><option value="CHECK BY EYE">Check by eye</option></select>
+<table><thead><tr><th>Page</th><th>Cell</th><th>Entry</th><th>Result</th></tr></thead><tbody id="tb"></tbody></table>
+<script>
+let data={entries:[],issues:[]},ver=null;
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+function draw(){
+  tb.replaceChildren(...data.entries.filter(r=>!flt.value||r[3]===flt.value).map(r=>{
+    const tr=document.createElement('tr');tr.className=r[3].split(' ')[0];
+    tr.append(...r.map(v=>el('td',v)));return tr}));
+}
+async function sync(){
+  try{
+    const r=await fetch('/data',{cache:'no-store'});
+    if(!r.ok)throw 0;
+    const d=await r.json();
+    if(d.version!==ver){
+      data=d;ver=d.version;st.textContent=d.status;
+      is.replaceChildren(...d.issues.map(i=>el('li',i)));
+      dl.replaceChildren(...[['excel','Download Excel'],['pdf','Download PDF']].filter(x=>d[x[0]]).map(([h,t])=>{const a=el('a',t);a.href='/'+h;return a}));
+      draw();
+    }
+  }catch(e){st.textContent='Cannot reach TrueScan. Retrying…';ver=null}
+  setTimeout(sync,2000);
+}
+up.onclick=async()=>{
+  const x=f.files[0];
+  if(!x){st.textContent='Choose a file first';return}
+  st.textContent='Uploading…';
+  const r=await fetch('/upload',{method:'POST',body:x,headers:{'X-Name':encodeURIComponent(x.name),'X-Password':encodeURIComponent(pw.value),'X-Instruction':encodeURIComponent(ins.value)}});
+  if(!r.ok)st.textContent=await r.text();
+};
+flt.onchange=draw;
+sync();
+</script></body></html>

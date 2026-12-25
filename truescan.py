@@ -896,6 +896,17 @@ setInterval(async()=>{{let v=await(await fetch('/version')).text();
 if(v!='{STATE["version"]}')location.reload()}},2000)</script><script>{asi_script()}</script>'''
 
 
+def records():
+    """Every entry with its result, for index.html."""
+    file = STATE.get('file', '')
+    return {'version': STATE['version'], 'status': STATE['status'], 'issues': STATE['issues'],
+            'excel': bool(file) and os.path.exists(file),
+            'pdf': bool(file) and os.path.exists(os.path.splitext(file)[0] + '.pdf'),
+            'entries': [[pg['number'], f'{get_column_letter(j + 1)}{i}', p['text'], p.get('state', '')]
+                        for pg in STATE['pages'] for i, row in enumerate(pg['rows'], 1)
+                        for j, p in sorted(row.items())]}
+
+
 def remove_session(sid):
     state = SESSIONS.pop(sid, None)
     if state:
@@ -977,7 +988,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(b'refused', code=403)
         self.workspace()
         page = re.match(r'/page/(\d+)\.png', self.path)
-        if self.path == '/version':
+        if self.path == '/app':
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'index.html'), 'rb') as f:
+                self.reply(f.read())
+        elif self.path == '/data':
+            self.reply(json.dumps(records()).encode(), 'application/json')
+        elif self.path == '/version':
             self.reply(str(STATE['version']).encode())
         elif page and int(page[1]) in [pg['number'] - 1 for pg in STATE['pages']]:
             self.reply(page_png(int(page[1])), 'image/png')
