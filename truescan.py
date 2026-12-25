@@ -554,7 +554,8 @@ def convert(pdf_path, password='', instruction='', make_pdf=False):
                 pg['rows'][i - 1] = {0: pg['rows'][i - 1][j]}
         results = compare(temp, pdf_path, pages, password)
         if any(r[-1] == 'MISMATCH' for r in results):
-            raise ValueError('The filtered file did not match the PDF, so it was not released')
+            issues = issues + [f'CHECK: page {n} cell {c}: PDF has "{a}", Excel has "{b}"'
+                               for n, c, a, b, state in results if state == 'MISMATCH']
     if issues:                                     # page sheets stay untouched; notes go separately
         wb = load_workbook(temp)
         ws = wb.create_sheet('Check notes')
@@ -571,11 +572,13 @@ def convert(pdf_path, password='', instruction='', make_pdf=False):
         try:
             write_pdf(os.path.splitext(final)[0] + '.pdf', pages)
         except Exception as err:
-            issues = issues + [f'PDF copy not made: {err}']
+            issues = issues + [f'PDF copy warning: {err}']
     for old in (base + '_REJECTED.xlsx',):
         if os.path.exists(old):
             os.remove(old)
-    status = (f'NEEDS REVIEW - OCR pages {", ".join(scanned)} cannot be proven exact'
+    wrong = any(r[-1] == 'MISMATCH' for r in results)
+    status = (f'NEEDS REVIEW - some filtered entries do not match' if wrong else
+              f'NEEDS REVIEW - OCR pages {", ".join(scanned)} cannot be proven exact'
               if scanned else 'VERIFIED - every page matches the PDF text')
     if instruction.strip():
         status += f' - applied "{instruction.strip()}"'
@@ -766,8 +769,7 @@ def write_pdf(path, pages):
     expected = ''.join(p['text'] for pg in pages for r in pg['rows'] for p in r.values())
     got, want = fingerprint(written)[0], fingerprint(expected)[0]
     if got != want:
-        os.remove(path)
-        raise ValueError(f'The output PDF did not match the extracted data (missing {dict(want - got)}, '
+        raise ValueError(f'CHECK THE PDF COPY: it does not fully match the extracted data (missing {dict(want - got)}, '
                          f'extra {dict(got - want)})')
 
 
