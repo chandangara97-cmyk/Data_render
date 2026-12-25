@@ -744,6 +744,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/unit':
             with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data.html'), 'rb') as f:
                 self.reply(f.read())
+        elif self.path == '/scan':
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'scan.html'), 'rb') as f:
+                self.reply(f.read())
         elif self.path == '/app':
             with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'index.html'), 'rb') as f:
                 self.reply(f.read())
