@@ -22,16 +22,13 @@ Set `MINERU_API_URL` first (or install `mineru[torch]` here to scan on this comp
 
 ## Run online (Render, Docker)
 1. Create a Web Service from this repository and choose Docker.
-2. Set the Render environment variable `TRUESCAN_PASSWORD` to a strong password
-   (at least 12 characters), then deploy and open the service address.
+2. Deploy and open the service address.
 3. Put the service behind HTTPS. Do not expose the application over plain HTTP.
 
-Online mode refuses to start without `TRUESCAN_PASSWORD`. Each browser has a
-private workspace, deleted after an hour without use or on restart. The password
-is shared by the service; each browser's uploaded files remain isolated in its
-own workspace. Anyone who knows the password can use the service, so do not
-share it publicly. Uploaded financial documents are processed by MinerU; if a
-remote MinerU API is configured, documents are sent to that service.
+There is no sign-in: anyone who has the address can use the service. Each browser has a
+private workspace, deleted after an hour without use or on restart. Uploaded financial
+documents are processed by MinerU; if a remote MinerU API is configured, documents are
+sent to that service.
 
 ## Unit data page
 Open `/unit`, choose the kind of data and a file.

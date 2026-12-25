@@ -61,7 +61,7 @@ def as_page(picture, dpi):
     return pypdfium2.PdfDocument(out.getvalue())
 
 
-def align(path, password=''):
+def align(path):
     """Return the path of a straightened PDF copy, or the original path if nothing needed turning."""
     target = os.path.splitext(path)[0] + '_aligned.pdf'
     new, changed = pypdfium2.PdfDocument.new(), 0
@@ -72,8 +72,8 @@ def align(path, password=''):
                 changed += turned
                 new.import_pages(as_page(picture, max(picture.size) / 11.7))
     else:
-        source = pypdfium2.PdfDocument(path, password=password or None)
-        with pdfplumber.open(path, password=password) as pdf:
+        source = pypdfium2.PdfDocument(path)
+        with pdfplumber.open(path) as pdf:
             for i, page in enumerate(pdf.pages):
                 area = sum(max(0, m['x1'] - m['x0']) * max(0, m['bottom'] - m['top']) for m in page.images)
                 if area > 0.5 * page.width * page.height:       # scanned page

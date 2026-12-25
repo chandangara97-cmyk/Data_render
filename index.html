@@ -13,7 +13,7 @@ a{margin-right:12px}
 <h2>TrueScan Records</h2>
 <p><a href="/unit">HR, balance sheet and other data</a></p>
 <input type="file" id="f" accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.bmp">
-<input type="password" id="pw" placeholder="PDF password, if any">
+
 <input id="ins" placeholder="Instruction, e.g. balance sheet only">
 <button id="up">Upload and compare</button>
 <p id="st"></p><ul id="is"></ul><p id="dl"></p>
@@ -45,7 +45,7 @@ up.onclick=async()=>{
   const x=f.files[0];
   if(!x){st.textContent='Choose a file first';return}
   st.textContent='Uploading…';
-  const r=await fetch('/upload',{method:'POST',body:x,headers:{'X-Name':encodeURIComponent(x.name),'X-Password':encodeURIComponent(pw.value),'X-Instruction':encodeURIComponent(ins.value)}});
+  const r=await fetch('/upload',{method:'POST',body:x,headers:{'X-Name':encodeURIComponent(x.name),'X-Instruction':encodeURIComponent(ins.value)}});
   if(!r.ok)st.textContent=await r.text();
 };
 flt.onchange=draw;

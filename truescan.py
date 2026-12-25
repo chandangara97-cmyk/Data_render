@@ -8,11 +8,9 @@
   python truescan.py Input.pdf --once --instruction "balance sheet only" --pdf
       instructions: balance sheet | profit and loss | without schedules | financial only
   python truescan.py --online              web server, private workspace per browser (use behind HTTPS)
-                                           optional: set TRUESCAN_PASSWORD to require sign-in
   python truescan.py scan.jpg --once       JPG, PNG and TIFF also work
-  python truescan.py locked.pdf --password SECRET
 """
-import argparse, base64, hashlib, hmac, html, io, json, os, re, shutil, sys
+import argparse, hashlib, html, io, json, os, re, shutil, sys
 import tempfile, threading, time, webbrowser, secrets
 from urllib.parse import unquote
 from collections import Counter
@@ -268,11 +266,11 @@ def add_comparison(path, results):
     wb.save(path)
 
 
-def read_pages(path, password):
+def read_pages(path):
     """Every page as MinerU scanned it, laid out as {column: entry} rows."""
     progress('Scanning with MinerU')
     pages = []
-    for n, found in enumerate(mineru_scan.scan(path, password), 1):
+    for n, found in enumerate(mineru_scan.scan(path), 1):
         rows = []
         for i, line in enumerate(found):
             rows.append({j: dict(text=t, x0=j * 100, x1=j * 100 + 90, top=i * 12, bottom=i * 12 + 10,
@@ -286,11 +284,11 @@ def read_pages(path, password):
     return pages
 
 
-def convert(path, password='', instruction='', make_pdf=False):
+def convert(path, instruction='', make_pdf=False):
     read_instruction(instruction)
     base = os.path.splitext(path)[0]
     final, temp = base + '_NEEDS_REVIEW.xlsx', base + '_checking.xlsx'
-    pages = read_pages(path, password)
+    pages = read_pages(path)
     if not any(pg['rows'] for pg in pages):
         raise RuntimeError('MinerU found no readable text')
     progress('Writing the Excel file')
@@ -528,13 +526,13 @@ def page_png(n):
 
 
 def render_page(n):
-    path, password = STATE.get('path', ''), STATE.get('password', '')
+    path = STATE.get('path', '')
     if path.lower().endswith(IMAGES):
         with Image.open(path) as img:
             img.seek(n)
             picture = ImageOps.exif_transpose(img.copy()).convert('RGB')
     else:
-        doc = pypdfium2.PdfDocument(path, password=password)
+        doc = pypdfium2.PdfDocument(path)
         picture = doc[n].render(scale=1.6).to_pil()
         doc.close()
     out = io.BytesIO()
@@ -633,13 +631,13 @@ table{{border-collapse:collapse;table-layout:fixed}}td{{padding:3px 5px;white-sp
 <h2>{e(STATE["status"])}</h2>
 <div id="pbox" hidden><progress id="pbar" max="1" style="width:100%;height:18px"></progress><p id="ptext"></p></div>
 <p class="up"><input type="file" id="f" accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.bmp">
-<input type="password" id="pw" placeholder="PDF password, if any">
+
 <input id="ins" size="38" placeholder="Instruction, e.g. balance sheet only" value="{e(STATE.get("instruction", ""))}">
 <button onclick="send()">Upload and compare</button> {excel}</p>
 <p>Only this browser can see your upload. It is deleted after an hour without use.</p><p><a href="/unit">HR, balance sheet and other data</a></p><ul>{issues}</ul><div id="blocks"></div>{"".join(body)}
 <script>async function send(){{let x=f.files[0];if(!x)return;
 let r=await fetch('/upload',{{method:'POST',body:x,headers:{{'X-Name':encodeURIComponent(x.name),
-'X-Password':encodeURIComponent(pw.value),'X-Instruction':encodeURIComponent(ins.value)}}}});
+'X-Instruction':encodeURIComponent(ins.value)}}}});
 if(!r.ok)document.querySelector('h2').textContent=await r.text()}}
 setInterval(async()=>{{let v=await(await fetch('/version')).text();
 if(v!='{STATE["version"]}')location.reload();
@@ -675,7 +673,7 @@ def clean_up():
 def process(state):
     CURRENT.state = state
     try:
-        sync(state['path'], state['password'], state['instruction'], True)
+        sync(state['path'], state['instruction'], True)
     except Exception as err:
         state.update(status=f'Could not read this file: {err}', version=state['version'] + 1)
     finally:
@@ -698,22 +696,6 @@ class Handler(BaseHTTPRequestHandler):
         CURRENT.state = SESSIONS.get(self.sid) or blank_state()
         CURRENT.state['seen'] = time.time()
 
-    def signed_in(self):
-        """Online mode: every request needs the shared password."""
-        password = self.server.password
-        if not password:
-            return True
-        kind, _, token = self.headers.get('Authorization', '').partition(' ')
-        try:
-            given = base64.b64decode(token).decode().partition(':')[2]
-        except Exception:
-            given = ''
-        if kind == 'Basic' and hmac.compare_digest(given.encode(), password.encode()):
-            return True
-        time.sleep(1)                      # slows down password guessing
-        self.reply(b'Password required', code=401, extra={'WWW-Authenticate': 'Basic realm="TrueScan"'})
-        return False
-
     def local(self):
         """Refuse requests that did not come from this dashboard."""
         port = self.server.server_address[1]
@@ -735,8 +717,6 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        if not self.signed_in():
-            return
         if not self.local():
             return self.reply(b'refused', code=403)
         self.workspace()
@@ -812,8 +792,6 @@ class Handler(BaseHTTPRequestHandler):
                 JOBS.release()
 
     def do_POST(self):
-        if not self.signed_in():
-            return
         # Require Origin on browser POSTs in online mode to block cross-site uploads.
         if self.server.online and not self.headers.get('Origin'):
             return self.reply(b'Origin header required', code=403)
@@ -840,7 +818,7 @@ class Handler(BaseHTTPRequestHandler):
         path = os.path.join(folder, name)
         with open(path, 'wb') as f:
             f.write(self.rfile.read(size))
-        state.update(path=path, password=unquote(self.headers.get('X-Password', '')), fresh=True,
+        state.update(path=path, fresh=True,
                      instruction=unquote(self.headers.get('X-Instruction', '')), job=state['job'] + 1,
                      pages=[], issues=[], file='', progress=None, status=f'Reading {name}...', version=state['version'] + 1)
         if self.server.online:
@@ -851,15 +829,15 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def sync(path, password='', instruction='', make_pdf=False):
+def sync(path, instruction='', make_pdf=False):
     job = STATE.get('job')
     progress('Waiting for another file to finish')
     with PDF_LOCK:
-        pages, issues, status, out, results = convert(path, password, instruction, make_pdf)
+        pages, issues, status, out, results = convert(path, instruction, make_pdf)
     if STATE.get('job') != job:            # uploaded again meanwhile: show the newer file
         return
     status += f' ({len(results)} entries to check by eye)'
-    STATE.update(pages=pages, issues=issues, status=status, file=out, path=path, password=password,
+    STATE.update(pages=pages, issues=issues, status=status, file=out, path=path,
                  version=STATE['version'] + 1, time=time.strftime('%H:%M:%S'))
     STATE.data()['progress'] = None
     print(f'\n{status}\nSaved: {out}')
@@ -876,7 +854,6 @@ def main():
     a = argparse.ArgumentParser()
     a.add_argument('pdf', nargs='?')
     a.add_argument('--once', action='store_true')
-    a.add_argument('--password', default='')
     a.add_argument('--instruction', default='')
     a.add_argument('--pdf', dest='make_pdf', action='store_true')
     a.add_argument('--port', type=int, default=int(os.environ.get('PORT', 8000)))
@@ -886,15 +863,12 @@ def main():
         if not args.pdf:
             a.error('--once needs a file')
         try:
-            sync(args.pdf, args.password, args.instruction, args.make_pdf)
+            sync(args.pdf, args.instruction, args.make_pdf)
         except ValueError as err:
             sys.exit(str(err))
         sys.exit(1 if STATE['status'].startswith('REJECTED') else 0)
-    password = os.environ.get('TRUESCAN_PASSWORD', '') if args.online else ''
-    if args.online and len(password) < 12:
-        sys.exit('Online mode requires TRUESCAN_PASSWORD with at least 12 characters')
     server = ThreadingHTTPServer(('0.0.0.0' if args.online else '127.0.0.1', args.port), Handler)
-    server.password, server.online = password, args.online
+    server.online = args.online
     if args.online:
         shutil.rmtree('uploads', ignore_errors=True)     # nothing survives a restart
 
@@ -907,7 +881,7 @@ def main():
     url = f'http://127.0.0.1:{args.port}'
     print(f'Dashboard: {url}   (Ctrl+C to stop)')
     seen = None
-    STATE.update(path=args.pdf or '', password=args.password, status='Upload a PDF or image', instruction=args.instruction)
+    STATE.update(path=args.pdf or '', status='Upload a PDF or image', instruction=args.instruction)
     if not args.online:
         webbrowser.open(url)
     try:
@@ -917,7 +891,7 @@ def main():
                 now = (path, digest(path)) if path else None
                 if now != seen or STATE.pop('fresh', False):
                     if path:
-                        sync(path, STATE['password'], STATE['instruction'], True)
+                        sync(path, STATE['instruction'], True)
                     seen = now
             except Exception as err:       # half-copied PDF, or Excel file left open: retry
                 msg = f'Waiting to retry: {err}'
