@@ -60,7 +60,7 @@ nav button.on{background:#f4df9b;border-color:#b68a24;color:#243b32;font-weight:
 }
 @media(min-width:701px){main{padding:14px 18px}}
 
-</style><header><b>ASI 2025-26, Part I</b> <input id="u" placeholder="Unit ID (DSL/PSL)" size="14"> <span id="s"></span><div id="t"><input id="q" type="search" placeholder="Search item" size="12">
+</style><header><b>ASI 2025-26, Part I</b> <input id="u" placeholder="Unit ID (DSL/PSL)" size="14"> <span id="s"></span><div id="pg" hidden><progress id="pb" max="100" style="width:100%;height:14px"></progress><div id="pt"></div></div><div id="t"><input id="q" type="search" placeholder="Search item" size="12">
 <label><input id="pe" type="checkbox"> Pending only</label><button id="nx">Next empty</button>
 <select id="dir"><option value="d">Enter moves down</option><option value="r">Enter moves right</option></select><label>Load balance sheet <input id="bf" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.bmp,.webp,.json,.md,.txt,.csv"></label><button id="x">Download CSV</button></div></header><div id="w"><nav id="n" style="display:flex"></nav>
 <main><div id="m"></div></main></div><div id="h">Tap any box to read its instruction.</div>
@@ -136,8 +136,12 @@ draw();
 const RULE={"C_1": "Fixed asset register (FAR) rows: Land", "C_10": "Fixed asset register (FAR) rows: Furniture, Office, Canteen", "C_3": "Fixed asset register (FAR) rows: Buildings", "C_4": "Fixed asset register (FAR) rows: Plant & Machinery, Electrical, Lab", "C_5": "Fixed asset register (FAR) rows: Vehicles", "C_7": "Fixed asset register (FAR) rows: Computers", "D_1": "Trial balance groups 135100, 135500", "D_10": "Trial balance group name: other current asset", "D_12": "Trial balance group 201100", "D_13": "Trial balance group name: cash credit, overdraft, short-term loan", "D_14": "Trial balance group name: other current liabilities, provision", "D_17": "Trial balance group name: loan, borrowing, debenture", "D_2": "Trial balance account 23050011", "D_3": "Trial balance group 135600", "D_5": "Trial balance group 135200", "D_6": "Trial balance groups 135300, 135400", "D_8": "Trial balance group 110101", "D_9": "Trial balance group 120121"};let LINES=[];
 const cells=h=>[...new DOMParser().parseFromString(h,'text/html').querySelectorAll('tr')].map(r=>[...r.cells].map(c=>c.textContent.trim()).join(' | '));
 $('bf').onchange=async()=>{LINES=[];try{for(const f of $('bf').files){const scan=/\.(pdf|jpe?g|png|tiff?|bmp|webp)$/i.test(f.name);let t;
-if(scan){say('MinerU is scanning '+f.name+'. This can take several minutes.');const r=await fetch('/scan',{method:'POST',body:f,headers:{'X-Name':encodeURIComponent(f.name)}}).catch(()=>null);
-if(!r||r.status==404)throw Error('start portal_server.py and open http://127.0.0.1:8765');t=await r.text();if(!r.ok)throw Error(JSON.parse(t).error)}else t=await f.text();
+if(scan){say('MinerU is scanning '+f.name+'. This can take several minutes.');const tick=setInterval(async()=>{try{const p=await(await fetch('/progress',{cache:'no-store'})).json();if(!p.busy||$('pg').hidden)return;
+const pc=p.total?Math.round(100*p.done/p.total):0;$('pb').value=pc;$('pt').textContent=f.name+': '+pc+'% done. '+p.now+'. '+p.done+' of '+(p.total||'?')+' pages finished, '+p.seconds+' s'}catch(e){}},1500);
+$('pg').hidden=false;$('pb').value=0;$('pt').textContent='Sending '+f.name;
+const r=await fetch('/scan',{method:'POST',body:f,headers:{'X-Name':encodeURIComponent(f.name)}}).catch(()=>null);
+clearInterval(tick);$('pg').hidden=true;
+if(!r||r.status==404)throw Error('the scanner did not answer. Check that portal_server.py is running');t=await r.text();if(!r.ok)throw Error(JSON.parse(t).error)}else t=await f.text();
 const add=(x,p)=>{if(/\d/.test(x))LINES.push({x:x.trim(),at:f.name+(p?', page '+p:'')})};
 if(scan||/\.json$/i.test(f.name)){const j=JSON.parse(t);if(!Array.isArray(j))throw Error('use the content_list.json file');for(const b of j){const p=b.page_idx>=0?b.page_idx+1:0;(b.table_body?cells(b.table_body):String(b.text||'').split('\n')).forEach(x=>add(x,p))}}
 else{(t.match(/<table[\s\S]*?<\/table>/gi)||[]).forEach(h=>cells(h).forEach(x=>add(x)));t.replace(/<table[\s\S]*?<\/table>/gi,'').split('\n').forEach(x=>add(x))}}
