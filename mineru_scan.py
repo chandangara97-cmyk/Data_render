@@ -95,7 +95,7 @@ def run_mineru(path):
                                      poll_timeout_seconds=1800).parse(path)
         else:
             from mineru.parser import parse
-            result = parse(path, tier=tier, ocr_mode='ocr', image_analysis=False)
+            result = parse(path, tier='basic', ocr_mode='ocr', image_analysis=False)
     except ImportError as err:
         raise RuntimeError(f'MinerU is not installed: {err}') from err
     return render_content_list(result.middle_json), len(result.pages)
