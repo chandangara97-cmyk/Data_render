@@ -47,3 +47,21 @@ Each script also runs alone: `python fetch_salary.py file.xlsx`.
 `balance sheet`, `profit and loss`, `without schedules`, `financial only`
 
 **Do not commit client documents to this repository.**
+
+
+## ASI item recognition updates
+
+The portal now identifies the current-year amount column from table headings (for example
+`31.03.2026`, `2025-26`, or `Current year`) rather than assuming the first numeric cell
+is the current-year amount. The detected column is carried forward to continuation pages
+within the same uploaded file. When no heading can be identified, the portal falls back
+to the first numeric cell after the item-description cell and keeps the confirmation review.
+
+Confirmed item-name corrections are stored in the shared Firebase Realtime Database at:
+
+    /asi_2025_26/itemAliases/{normalised_item_name}
+
+The browser loads this dictionary before scanning and uses it to match equivalent labels
+in later files and other browsers. Firebase Realtime Database rules must permit reads and
+writes to this path for the intended users. If writes are denied, the confirmation still
+works for the current session, but the alias will not be shared.
