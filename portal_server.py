@@ -1,5 +1,5 @@
 """Run: python portal_server.py  then open http://127.0.0.1:8765"""
-import json, os, tempfile, threading, time, traceback
+import json, os, tempfile, threading, time, traceback, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
@@ -8,6 +8,7 @@ import mineru_scan
 
 STATE = {'busy': False, 'done': 0, 'total': 0, 'now': '', 'start': 0}
 LOCK = threading.Lock()
+JOBS = {}  # job id -> (status code, reply) of a finished scan
 
 def scan(source, folder):
     """Scan one page at a time so that progress can be shown."""
@@ -28,6 +29,20 @@ def scan(source, folder):
     pdf.close()
     return found
 
+def work(job, name, data):
+    """Runs in the background, so no web request stays open during the scan."""
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder, 'input' + Path(name).suffix.lower())
+            source.write_bytes(data)
+            JOBS[job] = (200, json.dumps(scan(source, folder)).encode())
+    except Exception as err:
+        traceback.print_exc()
+        JOBS[job] = (500, json.dumps({'error': str(err)}).encode())
+    finally:
+        STATE['busy'] = False
+        LOCK.release()
+
 PAGE = Path(__file__).with_name('index.html')
 HOSTS = ('127.0.0.1:8765', 'localhost:8765')
 if os.environ.get('CODESPACE_NAME'):
@@ -44,6 +59,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get('Host') in HOSTS and self.path == '/progress':
             seconds = int(time.time() - STATE['start']) if STATE['busy'] else 0
             self.send(200, json.dumps({**STATE, 'seconds': seconds}).encode())
+        elif self.headers.get('Host') in HOSTS and self.path.startswith('/result/'):
+            job = self.path[len('/result/'):]
+            if job in JOBS:
+                self.send(*JOBS[job])
+            else:
+                self.send(202 if STATE['busy'] and STATE.get('job') == job else 404, b'{}')
         elif self.headers.get('Host') in HOSTS and self.path == '/':
             self.send(200, PAGE.read_bytes(), 'text/html')
         else:
@@ -57,18 +78,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(500, json.dumps({'error': 'another scan is still running'}).encode())
         STATE.update(busy=True, start=time.time(), now='Receiving the file', done=0, total=0)
         try:
-            data = self.rfile.read(int(self.headers['Content-Length']))
-            with tempfile.TemporaryDirectory() as folder:
-                source = Path(folder, 'input' + Path(name).suffix.lower())
-                source.write_bytes(data)
-                items = scan(source, folder)
-            self.send(200, json.dumps(items).encode())
+            size = int(self.headers['Content-Length'])
+            data = self.rfile.read(size)
+            if len(data) != size:
+                raise ValueError('the file did not upload completely, try again')
+            job = uuid.uuid4().hex
+            JOBS.clear()
+            STATE['job'] = job
+            threading.Thread(target=work, args=(job, name, data), daemon=True).start()
         except Exception as err:
-            traceback.print_exc()
-            self.send(500, json.dumps({'error': str(err)}).encode())
-        finally:
             STATE['busy'] = False
             LOCK.release()
+            return self.send(500, json.dumps({'error': str(err)}).encode())
+        self.send(202, json.dumps({'job': job}).encode())
 
 if __name__ == '__main__':
     print('Open http://127.0.0.1:8765')

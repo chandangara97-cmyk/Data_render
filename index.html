@@ -135,13 +135,24 @@ try{const remote=await api('')||{};if(id!==unit())return;Object.assign(V,remote)
 draw();
 const RULE={"C_1": "Fixed asset register (FAR) rows: Land", "C_10": "Fixed asset register (FAR) rows: Furniture, Office, Canteen", "C_3": "Fixed asset register (FAR) rows: Buildings", "C_4": "Fixed asset register (FAR) rows: Plant & Machinery, Electrical, Lab", "C_5": "Fixed asset register (FAR) rows: Vehicles", "C_7": "Fixed asset register (FAR) rows: Computers", "D_1": "Trial balance groups 135100, 135500", "D_10": "Trial balance group name: other current asset", "D_12": "Trial balance group 201100", "D_13": "Trial balance group name: cash credit, overdraft, short-term loan", "D_14": "Trial balance group name: other current liabilities, provision", "D_17": "Trial balance group name: loan, borrowing, debenture", "D_2": "Trial balance account 23050011", "D_3": "Trial balance group 135600", "D_5": "Trial balance group 135200", "D_6": "Trial balance groups 135300, 135400", "D_8": "Trial balance group 110101", "D_9": "Trial balance group 120121"};let LINES=[];
 const cells=h=>[...new DOMParser().parseFromString(h,'text/html').querySelectorAll('tr')].map(r=>[...r.cells].map(c=>c.textContent.trim()).join(' | '));
+async function scanResult(r){const down='the scanner did not answer. Check that portal_server.py is running';
+if(!r||r.status==404)throw Error(down);
+const read=async x=>{const t=await x.text();try{return[t,JSON.parse(t)]}catch(e){throw Error('the server sent an incomplete reply (status '+x.status+')')}};
+let[,j]=await read(r);if(!r.ok)throw Error(j.error||down);
+const job=j.job;if(!job)throw Error('restart portal_server.py, then reload this page');
+for(let miss=0;miss<20;){await new Promise(d=>setTimeout(d,3000));
+try{const x=await fetch('/result/'+job,{cache:'no-store'});
+if(x.status==202){miss=0;continue}
+if(x.status==404)throw Object.assign(Error('the scan was lost because the server restarted. Choose the file again'),{stop:1});
+const[t,k]=await read(x);if(x.ok)return t;
+if(k.error)throw Object.assign(Error(k.error),{stop:1});miss++}catch(e){if(e.stop)throw e;miss++}}
+throw Error('lost contact with the server. Check that the Codespace is still running')}
 $('bf').onchange=async()=>{LINES=[];try{for(const f of $('bf').files){const scan=/\.(pdf|jpe?g|png|tiff?|bmp|webp)$/i.test(f.name);let t;
 if(scan){say('MinerU is scanning '+f.name+'. This can take several minutes.');const tick=setInterval(async()=>{try{const p=await(await fetch('/progress',{cache:'no-store'})).json();if(!p.busy||$('pg').hidden)return;
 const pc=p.total?Math.round(100*p.done/p.total):0;$('pb').value=pc;$('pt').textContent=f.name+': '+pc+'% done. '+p.now+'. '+p.done+' of '+(p.total||'?')+' pages finished, '+p.seconds+' s'}catch(e){}},1500);
 $('pg').hidden=false;$('pb').value=0;$('pt').textContent='Sending '+f.name;
 const r=await fetch('/scan',{method:'POST',body:f,headers:{'X-Name':encodeURIComponent(f.name)}}).catch(()=>null);
-clearInterval(tick);$('pg').hidden=true;
-if(!r||r.status==404)throw Error('the scanner did not answer. Check that portal_server.py is running');t=await r.text();if(!r.ok)throw Error(JSON.parse(t).error)}else t=await f.text();
+try{t=await scanResult(r)}finally{clearInterval(tick);$('pg').hidden=true}}else t=await f.text();
 const add=(x,p)=>{if(/\d/.test(x))LINES.push({x:x.trim(),at:f.name+(p?', page '+p:'')})};
 if(scan||/\.json$/i.test(f.name)){const j=JSON.parse(t);if(!Array.isArray(j))throw Error('use the content_list.json file');for(const b of j){const p=b.page_idx>=0?b.page_idx+1:0;(b.table_body?cells(b.table_body):String(b.text||'').split('\n')).forEach(x=>add(x,p))}}
 else{(t.match(/<table[\s\S]*?<\/table>/gi)||[]).forEach(h=>cells(h).forEach(x=>add(x)));t.replace(/<table[\s\S]*?<\/table>/gi,'').split('\n').forEach(x=>add(x))}}
