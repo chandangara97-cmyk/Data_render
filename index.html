@@ -147,16 +147,82 @@ if(x.status==404)throw Object.assign(Error('the scan was lost because the server
 const[t,k]=await read(x);if(x.ok)return t;
 if(k.error)throw Object.assign(Error(k.error),{stop:1});miss++}catch(e){if(e.stop)throw e;miss++}}
 throw Error('lost contact with the server. Check that the Codespace is still running')}
-$('bf').onchange=async()=>{LINES=[];try{for(const f of $('bf').files){const scan=/\.(pdf|jpe?g|png|tiff?|bmp|webp)$/i.test(f.name);let t;
-if(scan){say('MinerU is scanning '+f.name+'. This can take several minutes.');const tick=setInterval(async()=>{try{const p=await(await fetch('/progress',{cache:'no-store'})).json();if(!p.busy||$('pg').hidden)return;
-const pc=p.total?Math.round(100*p.done/p.total):0;$('pb').value=pc;$('pt').textContent=f.name+': '+pc+'% done. '+p.now+'. '+p.done+' of '+(p.total||'?')+' pages finished, '+p.seconds+' s'}catch(e){}},1500);
+// Fill Block C from a fixed asset table; only when the table's arithmetic agrees
+function assetFill(tables){const HEAD=[[/^land(?!.*improv)/i,1],[/building/i,3],[/plant|machin|electric|weigh/i,4],[/vehicle|motor|car\b|truck/i,5],[/computer|laptop|printer/i,7],[/software/i,8],[/furniture|office|mobile|cctv|fire|canteen/i,10]];
+const num=x=>/^-?$/.test(x)?0:/^[\d,]+(\.\d+)?$/.test(x)?+x.replace(/,/g,''):NaN;
+for(const t of tables){if(!/depreciation/i.test(t[0]+t[1])&&!t.slice(0,3).join().match(/depreciation/i))continue;
+const sum={},skipped=[];let all=[0,0,0],ok=false;
+for(const line of t){const c=line.split(' | ');if(c.length!=8)continue;const[o,a1,a2,tot,dep,close]=c.slice(2).map(num);
+if([o,a1,a2,tot,dep,close].some(isNaN))continue;
+if(/^total/i.test(c[0])){ok=Math.abs(all[0]-tot)<2&&Math.abs(all[1]-dep)<2&&Math.abs(all[2]-close)<2;continue}
+all=[all[0]+tot,all[1]+dep,all[2]+close];
+const h=HEAD.find(h=>h[0].test(c[0]));
+if(!h||Math.abs(o+a1+a2-tot)>1||Math.abs(tot-dep-close)>1){skipped.push(c[0]);continue}
+const s=sum[h[1]]=sum[h[1]]||{add:0,dep:0,from:[]};s.add+=a1+a2;s.dep+=dep;s.from.push(c[0])}
+if(ok)return{sum,skipped}}
+return null}
+// Sub-entries: each scanned line sits under its main item; ticked lines add up to the box
+let OPEN=[];
+const amt=x=>/^\(?\d{1,3}(,\d{2,3})*(\.\d+)?\)?$|^\(?\d+(\.\d+)?\)?$/.test(x)?+x.replace(/[,)]/g,'').replace('(','-'):NaN;
+const words=s=>(s.toLowerCase().match(/[a-z]{3,}/g)||[]).filter(w=>!['and','the','for','other','total','items','value','etc','any','own'].includes(w)).map(w=>w.replace(/s$/,''));
+const BOXES=()=>D.E.filter(e=>/^(Rs|Value \(Rs\)|Closing|Wages \(Rs\))$/.test(e[3])&&!['A','B','C','H','I','J','P2'].includes(e[1]));
+function match(label){const l=words(label);if(!l.length)return null;const memo=JSON.parse(ls.get('asi:map')||'{}')[label];if(memo)return memo;
+let hit=BOXES().filter(e=>{const w=words(e[2]);return w.length&&w.every(x=>l.includes(x))});
+if(!hit.length&&l.length>1){const p=label.toLowerCase().trim();hit=BOXES().filter(e=>String(D.G[e[5]]).toLowerCase().includes(p))}
+return hit.length==1?hit[0][0]:null}
+function keep(){ls.set('asi:'+unit(),JSON.stringify(V));api('/_sub',{method:'PUT',body:JSON.stringify(V._sub||{})}).catch(()=>say('Sub-entries kept on this device only'))}
+function total(k){const on=V._sub[k].filter(s=>s.on);save(k,on.length?String(Math.round(on.reduce((a,s)=>a+s.v,0))):'')}
+function addSub(k,l,v){V._sub=V._sub||{};const a=V._sub[k]=V._sub[k]||[];if(a.some(s=>s.l==l&&s.v==v))return false;
+const typed=!a.length&&V[k];a.push({l,v,on:!typed});if(a[a.length-1].on)total(k);return true}
+function put(k,l,cur,prev){addSub(k,l,cur);const o=k.replace(/_[^_]+$/,''),op=D.E.find(e=>e[0].startsWith(o+'_')&&e[3]=='Opening');
+if(prev!==undefined&&op&&D.E.find(e=>e[0]==k)[3]=='Closing')addSub(op[0],l,prev)}
+function checkFile(blocks,file){OPEN=[];const tables=blocks.filter(b=>b.table_body).map(b=>({p:b.page_idx+1,r:cells(b.table_body)}));
+const fa=assetFill(tables.map(t=>t.r));let done=0,review=0;
+if(fa)for(const t of tables)for(const line of t.r){const c=line.split(' | ');if(c.length!=8||/^total/i.test(c[0]))continue;
+const h=Object.keys(fa.sum).find(h=>fa.sum[h].from.includes(c[0]));if(!h)continue;const n=c.slice(2).map(x=>amt(x)||0);
+for(const[col,v]of[['add',n[1]+n[2]],['dep',n[4]]])if(v&&addSub('C_'+h+'_'+col,c[0]+' (page '+t.p+')',v))done++}
+for(const t of tables)for(const line of t.r){const c=line.split(' | ');if(c.length==8)continue;
+const label=c[0],nums=c.slice(1).filter(x=>x&&!isNaN(amt(x))).map(amt);
+if(!/[a-z]/i.test(label)||/^(total|opening balance|balance as)/i.test(label))continue;
+if(label.length>60||!nums.length){if(/\d,\d{3}/.test(line))review++;continue}
+const x={l:label+' (page '+t.p+')',label,cur:nums[0],prev:nums[1]},k=match(label);
+if(k){put(k,x.l,x.cur,x.prev);done++}else OPEN.push(x)}
+keep();draw();tray();
+return done+' entries placed under items, '+OPEN.length+' to assign, '+review+' merged rows to enter by hand.'+(fa?'':' Asset table not found or totals differ.')}
+function tray(){let t=$('tray');if(!t){t=document.createElement('details');t.id='tray';t.style.cssText='padding:8px 16px;max-height:40vh;overflow:auto';$('m').before(t)}
+t.textContent='';t.hidden=!OPEN.length;el('summary',{textContent:OPEN.length+' scanned entries to assign (tap)'},t);
+OPEN.forEach((x,i)=>{const d=el('div',{textContent:x.l+': '+x.cur+' '},t),s=el('select',{},d);el('option',{textContent:'Put under…',value:''},s);
+for(const e of BOXES())el('option',{textContent:e[1]+' '+e[2]+' / '+e[3],value:e[0]},s);
+s.onchange=()=>{const m=JSON.parse(ls.get('asi:map')||'{}');m[x.label]=s.value;ls.set('asi:map',JSON.stringify(m));put(s.value,x.l,x.cur,x.prev);OPEN.splice(i,1);keep();draw();tray()}})}
+function subs(){for(const i of document.querySelectorAll('#m input[data-k]')){const k=i.dataset.k,a=(V._sub||{})[k];if(!a||!a.length)continue;
+const d=document.createElement('details');i.after(d);el('summary',{textContent:a.length+' sub-entries'},d);
+a.forEach((s,n)=>{const r=el('label',{},d);r.style.display='block';const c=el('input',{type:'checkbox',checked:s.on},r);r.append(' '+s.l+': '+s.v+' ');
+c.onchange=()=>{s.on=c.checked;total(k);keep()};
+el('button',{textContent:'Remove',onclick:()=>{a.splice(n,1);total(k);keep();draw()}},r)})}}
+const drawBase=draw;draw=function(){drawBase();subs()};
+(()=>{const g=$('pg'),add=(id,before)=>{const d=document.createElement('div');d.id=id;g.insertBefore(d,before);return d};
+const h=add('ph',g.firstChild);h.textContent='Loading data';h.style.cssText='font-size:24px;font-weight:bold';
+add('pf',$('pb'));add('pm',null).style.fontSize='20px';add('pl',null);
+const x=document.createElement('button');x.textContent='Hide';x.onclick=()=>g.classList.add('min');g.append(x);
+const c=document.createElement('style');c.textContent='#pg:not([hidden]){position:fixed;inset:0;z-index:99;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:#14322d;color:#fff}#pg progress{max-width:480px}#pg.min:not([hidden]){inset:auto 0 0 0;flex-direction:row;flex-wrap:wrap;gap:8px;padding:8px}#pg.min #ph,#pg.min button,#pg.min progress{display:none}';
+document.head.append(c);$('bf').addEventListener('change',()=>g.classList.remove('min'))})();
+$('bf').onchange=async()=>{LINES=[];let note='';try{for(const f of $('bf').files){const scan=/\.(pdf|jpe?g|png|tiff?|bmp|webp)$/i.test(f.name);let t;
+if(scan){say('MinerU is scanning '+f.name+'. This can take several minutes.');const t0=Date.now(),mm=n=>Math.floor(n/60)+' min '+Math.floor(n%60)+' s';let p=null,asking=false;
+const tick=setInterval(async()=>{if($('pg').hidden&&!p)return;const sec=(Date.now()-t0)/1000;
+$('pm').textContent='Time taken: '+mm(sec);
+if(asking)return;asking=true;try{p=await(await fetch('/progress',{cache:'no-store'})).json();
+if(p.busy){$('pb').value=p.total?Math.round(100*p.done/p.total):0;
+$('pt').textContent=p.now+(p.total?' · '+p.done+' of '+p.total+' pages finished':'');
+$('pl').textContent=p.done&&p.total>p.done?'About '+mm(p.seconds/p.done*(p.total-p.done))+' left':p.total?'Time left is shown after page 1':''}
+else{$('pt').textContent='Loading data into the items';$('pl').textContent=''}}catch(e){$('pt').textContent='Waiting for the server…'}asking=false},1000);
+$('pf').textContent=f.name;$('pm').textContent='Time taken: 0 min 0 s';$('pl').textContent='';
 $('pg').hidden=false;$('pb').value=0;$('pt').textContent='Sending '+f.name;
 const r=await fetch('/scan',{method:'POST',body:f,headers:{'X-Name':encodeURIComponent(f.name)}}).catch(()=>null);
 try{t=await scanResult(r)}finally{clearInterval(tick);$('pg').hidden=true}}else t=await f.text();
 const add=(x,p)=>{if(/\d/.test(x))LINES.push({x:x.trim(),at:f.name+(p?', page '+p:'')})};
-if(scan||/\.json$/i.test(f.name)){const j=JSON.parse(t);if(!Array.isArray(j))throw Error('use the content_list.json file');for(const b of j){const p=b.page_idx>=0?b.page_idx+1:0;(b.table_body?cells(b.table_body):String(b.text||'').split('\n')).forEach(x=>add(x,p))}}
+if(scan||/\.json$/i.test(f.name)){const j=JSON.parse(t);if(!Array.isArray(j))throw Error('use the content_list.json file');note=checkFile(j,f.name);for(const b of j){const p=b.page_idx>=0?b.page_idx+1:0;(b.table_body?cells(b.table_body):String(b.text||'').split('\n')).forEach(x=>add(x,p))}}
 else{(t.match(/<table[\s\S]*?<\/table>/gi)||[]).forEach(h=>cells(h).forEach(x=>add(x)));t.replace(/<table[\s\S]*?<\/table>/gi,'').split('\n').forEach(x=>add(x))}}
-say(LINES.length+' lines with figures loaded. Tap a box to pick.')}catch(e){say('Could not read the file: '+e.message)}};
+say(LINES.length+' lines with figures loaded. '+note)}catch(e){say('Could not read the file: '+e.message)}};
 $('m').addEventListener('focusin',ev=>{const i=ev.target,k=i.dataset&&i.dataset.k;if(!k)return;const e=D.E.find(e=>e[0]==k),h=$('h'),help=h.textContent,got=(V._src||{})[k];h.textContent='';
 el('b',{textContent:'Pick from: '+(RULE[k.split('_').slice(0,2).join('_')]||'No source rule for this item. See the instruction below.')},h);
 if(got)el('div',{textContent:'Picked from: '+got},h);
