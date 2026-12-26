@@ -6,7 +6,7 @@ RUN pip install --no-cache-dir torch torchvision --index-url https://download.py
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 # Fetch the models now; if this fails they are fetched on the first scan
-RUN mineru-kit models download --tier basic || echo "models will download on first scan"
+RUN mineru-kit models download --tier standard || echo "models will download on first scan"
 COPY portal_server.py mineru_scan.py index.html ./
-ENV PYTHONUNBUFFERED=1
+ENV PYTHONUNBUFFERED=1 MINERU_TIER=standard
 CMD ["python", "portal_server.py"]

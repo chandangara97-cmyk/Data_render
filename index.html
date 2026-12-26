@@ -76,9 +76,42 @@ nav button.on{background:#e8effb;border-color:#1f4e96;color:#14233b;box-shadow:i
 #rv{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;background:#0f2447cc}
 #rvp{height:50%;overflow:auto;background:#fff}#rvp canvas,#rvp img{width:100%;height:auto;display:block}#rvp .zoom{width:220%;max-width:none}
 #rvb{height:50%;overflow:auto;background:#fff;color:#14233b;border-top:5px solid #e8a33d;border-radius:14px 14px 0 0;padding:12px;display:flex;flex-direction:column;gap:8px}
-#rvb>*{flex:0 0 auto}.rvl{font-size:16px;font-weight:700}#rvb input{font-size:22px;font-weight:700}
+#rvb>*{flex:0 0 auto}.rvpg>small{display:block;padding:6px 12px;background:#e9eef6;color:#14233b;position:sticky;top:0}
+.rvpg{border-bottom:4px solid #14233b;overflow-x:auto}
+.rvline{display:flex;flex-direction:column;gap:4px;border-top:1px solid #ccd5e3;padding-top:8px}
+.rvline input[type=checkbox]{width:auto}
+#up{position:fixed;inset:0;z-index:99;display:flex;align-items:center;justify-content:center;padding:20px;background:#0f2447cc}
+#up[hidden]{display:none}
+#upb>*{flex:0 0 auto}
+#upb{width:100%;max-width:440px;max-height:90vh;overflow:auto;background:#fff;color:#14233b;border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:12px;text-align:center;white-space:pre-line}
+#upb progress{width:100%}
+#upb .rvbar{white-space:normal;bottom:-20px}
+.rvl{font-size:16px;font-weight:700}#rvb input{font-size:22px;font-weight:700}
 .rvbar{display:flex;gap:8px;position:sticky;bottom:-12px;background:#fff;padding:6px 0}.rvbar button{flex:1;padding:12px}.rvbar .ok{flex:2;background:#1f7a4d;color:#fff;border-color:#1f7a4d}
 @media(orientation:landscape){#rv{flex-direction:row}#rvp,#rvb{height:100%;width:50%}#rvb{border-radius:0;border-top:0;border-left:5px solid #e8a33d}}
+header{text-align:center}
+#side{position:fixed;top:0;bottom:0;right:0;width:min(300px,85vw);z-index:50;transform:translateX(100%);visibility:hidden;transition:transform .2s,visibility .2s;background:#fff;color:#14233b;border-left:3px solid #e8a33d;box-shadow:-4px 0 16px #0f244733}
+#side.open{transform:none;visibility:visible}
+#sidein{height:100%;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px;box-sizing:border-box}
+#side #t{flex-direction:column;align-items:stretch;margin:0;gap:10px}
+#side #u,#side #q,#side select{width:100%;box-sizing:border-box}
+#side #bf{display:block;max-width:100%}
+#arrow{position:fixed;right:0;top:50%;z-index:51;width:32px;height:64px;padding:0;font-size:22px;border:0;border-radius:10px 0 0 10px;background:#1f4e96;color:#fff}
+#side.open+#arrow{right:min(300px,85vw)}
+@media(prefers-reduced-motion:reduce){#side{transition:none}}
+#pr{position:fixed;inset:0;z-index:101;overflow:auto;background:#fff;color:#000;padding:12px;font:13px Arial,sans-serif}
+#pr h1{font-size:17px;text-align:center;margin:4px}
+#pr h2{font-size:14px;margin:16px 0 6px}
+#pr .scroll{overflow-x:auto}
+#pr table{width:100%;border-collapse:collapse}
+#pr th,#pr td{border:1px solid #555;padding:3px 5px;text-align:left;vertical-align:top;color:#000;font-size:11px}
+#pr thead{display:table-header-group}
+#pr tr{break-inside:avoid}
+@media print{@page{size:A4 landscape;margin:10mm}body>*:not(#pr){display:none!important}body{background:#fff;padding:0;margin:0}#pr{position:static;overflow:visible;padding:0}#pr .rvbar{display:none}#pr .scroll{overflow:visible}}
+#ck{position:fixed;inset:0;z-index:98;overflow:auto;background:#fff;color:#14233b;padding:12px}
+#ck h2{font-size:16px;margin:16px 0 6px}
+#ck .f{border:1px solid #ccd5e3;border-left:5px solid #e8a33d;border-radius:8px;padding:8px;margin-bottom:8px}
+#ck textarea,#ck input,#ck select{width:100%;box-sizing:border-box;font:inherit;padding:8px;margin-top:4px}
 </style><header><b>ASI 2025-26 <span class="sub">Annual Survey of Industries · Schedule entry</span></b> <input id="u" placeholder="Unit ID (DSL/PSL)" size="14"> <span id="s"></span><div id="pg" hidden><progress id="pb" max="100" style="width:100%;height:14px"></progress><div id="pt"></div></div><div id="t"><input id="q" type="search" placeholder="Search item" size="12">
 <label><input id="pe" type="checkbox"> Pending only</label><button id="nx">Next empty</button>
 <select id="dir"><option value="d">Enter moves down</option><option value="r">Enter moves right</option></select><label>Load balance sheet <input id="bf" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.bmp,.webp,.json,.md,.txt,.csv"></label><button id="x">Download CSV</button> <button id="dj" disabled>Download scan JSON</button></div></header><div id="w"><nav id="n" style="display:flex"></nav>
@@ -144,15 +177,31 @@ totals();
 if(!unit())say('Enter Unit ID to start');
 }
 async function api(path,opt){const r=await fetch('https://asi-25-26-default-rtdb.asia-southeast1.firebasedatabase.app/asi_2025_26/portal/'+encodeURIComponent(unit())+path+'.json',opt);if(!r.ok)throw Error(r.status);return r.json()}
-function totals(){$('tot')?.remove();if(B!='C'&&B!='D')return;
-const n=k=>Number(String(V[k]||0).replace(/,/g,''))||0,f=v=>(Math.round(v*100)/100).toLocaleString('en-IN');
-const tb=el('table',{id:'tot'},$('m')),row=(a,t='td')=>{const r=el('tr',{},tb);a.forEach((v,i)=>el(i?t:'th',{textContent:v},r))};
-const sum=(ids,g)=>ids.reduce((a,i)=>a+g(i),0),range=(a,b)=>Array.from({length:b-a+1},(_,i)=>a+i);
-if(B=='C'){const q=(i,c)=>n('C_'+i+'_'+c),gc=i=>q(i,'open')+q(i,'reval')+q(i,'add')-q(i,'ded'),dc=i=>q(i,'dopen')+q(i,'dep')-q(i,'dadj');
-const G=[gc,dc,i=>q(i,'open')-q(i,'dopen'),i=>gc(i)-dc(i)];row(['Calculated','Closing gross','Closing depreciation','Net opening','Net closing']);
-for(const [name,ids] of [...[1,2,3,4,5,6,7,8,9,10,12].map(i=>['Item '+i,[i]]),['11. Sub-total (2 to 10)',range(2,10)],['13. Total (1 + 11 + 12)',[...range(1,10),12]]])row([name,...G.map(g=>f(sum(ids,g)))])}
-else{row(['Calculated','Opening','Closing']);const T=c=>{const q=i=>n('D_'+i+'_'+c),a=q(1)+q(2)+q(3),b=a+q(5)+q(6),d=b+q(8)+q(9)+q(10),e=q(12)+q(13)+q(14);return[a,b,d,e,d-e]};
-const o=T('open'),c=T('close');['4. Sub-total (1 to 3)','7. Total inventory','11. Total current assets','15. Total current liabilities','16. Working capital'].forEach((x,i)=>row([x,f(o[i]),f(c[i])]))}}
+// Exact decimal arithmetic: values are scaled to whole millionths, so nothing is rounded
+const big=v=>{const m=String(v??'').replace(/,/g,'').trim().match(/^(-?)(\d*)(?:\.(\d*))?$/);if(!m||!(m[2]||m[3]))return null;const n=BigInt(m[2]||0)*1000000n+BigInt((m[3]||'').padEnd(6,'0').slice(0,6));return m[1]?-n:n};
+const dec=n=>{const a=n<0n?-n:n,f=String(a%1000000n).padStart(6,'0').replace(/0+$/,'');return(n<0n?'-':'')+(a/1000000n)+(f?'.'+f:'')};
+const exact=list=>dec(list.reduce((t,v)=>t+(big(v)||0n),0n)),times=(v,m)=>Number(dec((big(v)||0n)*BigInt(m)));
+const inr=v=>{const[i,f]=String(v).split('.');return(i=='-0'?'-0':BigInt(i).toLocaleString('en-IN'))+(f?'.'+f:'')};
+const span=(a,z)=>Array.from({length:z-a+1},(_,i)=>a+i),SUB={C:[[11,'Sub-total (items 2 to 10)',span(2,10)],[13,'Total (items 1+11+12)',[1,11,12]]],D:[[4,'Sub-total (1 to 3)',span(1,3)],[7,'Total inventory (4 to 6)',span(4,6)],[11,'Total current assets (7 to 10)',span(7,10)],[15,'Total current liabilities (12 to 14)',span(12,14)],[16,'Working capital (11 - 15)',[11],[15]]],E:[[4,'Sub-total (1 to 3)',span(1,3)],[6,'Total workers (4 + 5)',[4,5]],[10,'Total employees (6 to 9)',span(6,9)]],H:[[12,'Total basic items (1 to 11)',span(1,11)],[22,'Total non-basic items (13 to 21)',span(13,21)],[23,'Total inputs (12 + 22)',[12,22]]],I:[[7,'Total imports (1 to 6)',span(1,6)]],J:[[12,'Total (1 to 11)',span(1,11)]]};
+const DERIVED={'Closing gross':[['Opening gross',1],['Addition: revaluation',1],['Addition: actual',1],['Deductions',-1]],'Closing depreciation':[['Opening depreciation',1],['Depreciation for year',1],['Depreciation adjustment',-1]],'Net opening':[['Opening gross',1],['Opening depreciation',-1]],'Net closing':[['Closing gross',1],['Closing depreciation',-1]]};
+// One cell of the schedule, with the working that produced it
+function cell(b,num,col){const parts=[];let t=0n,any=false;
+const take=(x,sign,label)=>{if(x.v==='')return;const n=big(x.v);if(n===null){parts.push(label+': "'+x.v+'" is not a number, left out');return}t+=BigInt(sign)*n;parts.push((sign<0?'− ':'+ ')+label+': '+inr(dec(n)));any=true};
+const sub=(SUB[b]||[]).find(r=>r[0]==num);
+if(sub){for(const[list,sign]of[[sub[2],1],[sub[3]||[],-1]])for(const i of list)take(cell(b,i,col),sign,'item '+i)}
+else if(b=='C'&&DERIVED[col]){for(const[c,sign]of DERIVED[col])take(cell(b,num,c),sign,c)}
+else{const all=D.E.filter(e=>e[1]==b&&e[3]==col&&parseInt(e[2],10)==num);
+if(all.length==1)return{v:String(V[all[0][0]]??'').trim(),parts};
+for(const e of all)take({v:String(V[e[0]]??'').trim()},1,e[2])}
+return{v:any?dec(t):'',parts}}
+const sumCols=b=>b=='C'?['Opening gross','Addition: revaluation','Addition: actual','Deductions','Closing gross','Opening depreciation','Depreciation for year','Depreciation adjustment','Closing depreciation','Net opening','Net closing']:b=='D'?['Opening','Closing']:[...new Set(D.E.filter(e=>e[1]==b&&!/code|desc|unit|quantity|^days$/i.test(e[3])).map(e=>e[3]))];
+function working(x,parent){const d=el('details',{},parent);el('summary',{textContent:inr(x.v)},d);el('div',{textContent:x.parts.join('\n')+'\n= '+inr(x.v)},d).style.whiteSpace='pre-line'}
+function totals(){const old=$('tot'),open=old?[...old.querySelectorAll('details')].filter(d=>d.open).map(d=>d.dataset.id):[];old?.remove();if(!SUB[B])return;
+const box=el('div',{id:'tot'},$('m'));box.style.overflowX='auto';el('b',{textContent:'Calculated totals (tap a figure to see the working)'},box);
+const cols=sumCols(B),tb=el('table',{},box),head=el('tr',{},tb);for(const c of ['Item',...cols])el('th',{textContent:c},head);
+const items=B=='C'?[...span(1,10),11,12,13]:SUB[B].map(r=>r[0]);
+for(const i of items){const r=el('tr',{},tb),sub=SUB[B].find(x=>x[0]==i);el('th',{textContent:i+'. '+(sub?sub[1]:'Item '+i)},r);
+for(const c of cols){const td=el('td',{},r);if(B=='C'&&!sub&&!DERIVED[c]){td.textContent=cell(B,i,c).v;continue}const x=cell(B,i,c);if(x.v==='')continue;working(x,td);const d=td.lastChild;d.dataset.id=i+c;d.open=open.includes(i+c)}}}
 function recalc(){const ch={};for(let n=0;n<4;n++)for(const k in CALC){const t=CALC[k];if(!t.some(x=>V[x[1]]))continue;
 const v=String(Math.round(t.reduce((a,[g,r])=>a+g*(Number(String(V[r]||0).replace(/,/g,''))||0),0)*100)/100);if(V[k]!==v)V[k]=ch[k]=v}return ch}
 async function save(k,v){V[k]=v;const ch={...recalc(),[k]:v};totals();document.querySelectorAll('#g input').forEach(i=>{if(i.dataset.k in CALC)i.value=V[i.dataset.k]||''});ls.set('asi:'+unit(),JSON.stringify(V));try{await api('',{method:'PATCH',body:JSON.stringify(ch)});say('Saved to Firebase')}catch(e){say('Not saved to Firebase ('+e.message+'), kept on device')}}
@@ -197,7 +246,20 @@ const BOXES=()=>D.E.filter(e=>/^(Rs|Value \(Rs\)|Closing|Wages \(Rs\))$/.test(e[
 let ITEMS={},NON=[],SCANS=[],SKIPPED=[];
 const DB='https://asi-25-26-default-rtdb.asia-southeast1.firebasedatabase.app/asi_2025_26/';
 const getDB=async p=>{const r=await fetch(DB+p+'.json');if(!r.ok)throw Error(r.status);return await r.json()||{}};
-const RULES=Promise.all([getDB('items'),getDB('nonItemRules')]).then(([i,n])=>{ITEMS=i;NON=Object.values(n).sort((a,b)=>a.order-b.order)}).catch(()=>say('Instructions not loaded from Firebase, using built-in matching'));
+// Instruction rules: always show whether they loaded
+let INS='Instructions: loading from Firebase…',RULES;
+function insShow(){const d=document.getElementById('ins');if(d){d.textContent=INS;d.style.color=/NOT/.test(INS)?'#b3261e':'#1f7a4d'}}
+function loadRules(){INS='Instructions: loading from Firebase…';insShow();
+return RULES=Promise.all([getDB('items'),getDB('nonItemRules')]).then(([i,n])=>{ITEMS=i;NON=Object.values(n).filter(Boolean).sort((a,b)=>a.order-b.order);
+const c=Object.values(i).filter(Boolean).length;if(!c)throw Error('the items list is empty');
+INS='Instructions loaded: '+c+' items, '+NON.length+' leave-out rules'+(NON.length?'':' (NOT loaded: leave-out rules are empty)')}).catch(e=>{INS='Instructions NOT loaded ('+e.message+'). Only built-in matching is working.'}).then(insShow)}
+loadRules();
+// Closest item for a differently named line. Only a suggestion, never added without confirmation
+function suggest(label){const l=[...new Set(words(label))];if(!l.length)return null;
+const c=BOXES().map(e=>{const it=ITEMS[e[0].replace(/_[^_]+$/,'')]||{};return{k:e[0],name:words(e[2]),all:new Set(words(e[2]+' '+JSON.stringify([it.itemRules,it.sourceRule])+' '+D.G[e[5]]))}});
+const df=w=>c.filter(x=>x.all.has(w)).length;
+const r=c.map(x=>{const hit=l.filter(w=>x.all.has(w));return{k:x.k,hit,n:hit.reduce((t,w)=>t+(x.name.includes(w)?3:1)/df(w),0)}}).sort((a,b)=>b.n-a.n);
+return r[0]&&fits(r[0].k,label)&&r[0].n>=.5&&r[0].n>=1.5*(r[1]?.n||0)?r[0]:null}
 function boxOf(id){const b=BOXES().filter(e=>e[0].startsWith(id+'_'));return b.length==1?b[0][0]:null}
 function excluded(label){return NON.find(r=>{try{return new RegExp(r.match,'i').test(label)}catch(e){return false}})}
 function byRules(label){const ids=Object.keys(ITEMS),one=a=>a.length==1?boxOf(a[0]):null;
@@ -205,26 +267,24 @@ const codes=label.match(/\b\d{6,8}\b/g)||[];
 let k=one(ids.filter(id=>codes.some(c=>String(ITEMS[id].sourceRule||'').includes(c))));if(k)return k;
 const p=label.toLowerCase().replace(/\b\d{6,8}\b/g,'').trim();if(words(p).length<2)return null;
 return one(ids.filter(id=>boxOf(id)&&JSON.stringify(ITEMS[id].itemRules||'').toLowerCase().includes(p)))}
-// Item names confirmed by the user, shared through Firebase
-let NAMES={};
-const nameKey=l=>l.replace(/\(page \d+\)/g,'').replace(/\b\d{6,8}\b/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-const loadNames=()=>getDB('names').then(n=>{NAMES=n}).catch(()=>{});
-function learn(label,k){const n=nameKey(label);if(!n)return;NAMES[n]=k;fetch(DB+'names/'+encodeURIComponent(n)+'.json',{method:'PUT',body:JSON.stringify(k)}).then(r=>{if(!r.ok)throw 0}).catch(()=>say('Item name not saved to Firebase'))}
-// This year's and last year's figures: by column heading, else the last two amounts
-function yearColumns(rows){for(const line of rows){const c=line.split(' | ');
-const cur=c.findIndex(x=>/(31\W*(st)?\W*(march|mar|0?3)\W*2026|2025\s*-\s*26|current)/i.test(x)),prev=c.findIndex(x=>/(31\W*(st)?\W*(march|mar|0?3)\W*2025|2024\s*-\s*25|previous)/i.test(x));
-if(cur>=0&&prev>=0&&cur!=prev)return{cur:c.length-1-cur,prev:c.length-1-prev}}return null}
-function figures(c,at,cols){const val=x=>x===undefined?NaN:/^[-–—]$/.test(x)?0:amt(x);
-if(cols){const a=val(c[c.length-1-cols.cur]),b=val(c[c.length-1-cols.prev]);if(c.length-1-cols.cur>=at&&!isNaN(a))return[a,isNaN(b)?undefined:b]}
-let t=c.slice(at).filter(x=>!isNaN(val(x)));if(t.length>2&&/^\d{1,2}$/.test(t[0]))t=t.slice(1);
-return t.slice(-2).map(val)}
-function match(label){const known=NAMES[nameKey(label)];if(known&&D.E.some(e=>e[0]==known))return known;const l=words(label);if(!l.length)return null;const memo=JSON.parse(ls.get('asi:map')||'{}')[label];if(memo)return memo;
+// A line can't go to an unrelated block, whatever a rule or remembered choice says
+function fits(k,label){const e=D.E.find(e=>e[0]==k);if(!e)return false;
+if(/borrowing|share capital|reserves?\b|surplus|payable|deferred tax|\bloans?\b/i.test(label)&&!/interest|expense|written/i.test(label))return e[1]=='D';
+if(e[1]=='E')return /wage|salar|staff|employee|worker|labou?r|bonus|provident|\bp\.?f\b|\besic?\b|gratuity|welfare|remuneration|stipend|leave/i.test(label);
+return true}
+// Drop the schedule / note number column so it is never read as an amount
+function noteless(rows){const c=rows.map(r=>r.split(' | '));let n=-1;
+for(const r of c.slice(0,3)){n=r.findIndex(x=>/^(sch(edule)?|notes?)\b\.?\s*(no\.?|number)?$/i.test(x.trim()));if(n>0)break}
+return c.map(r=>{if(n>0&&r.length>n)r.splice(n,1);else{const v=r.slice(1).filter(x=>x.trim());
+if(v.length>=3&&/^\d{1,2}$/.test(v[0])&&v.slice(1).every(x=>/[.,]\d|^-$/.test(x)))r.splice(r.indexOf(v[0],1),1)}return r.join(' | ')})}
+function match(label){const k=find(label);return k&&fits(k,label)?k:null}
+function find(label){const l=words(label);if(!l.length)return null;const memo=JSON.parse(ls.get('asi:map')||'{}')[label];if(memo)return memo;
 const r=byRules(label);if(r)return r;
 let hit=BOXES().filter(e=>{const w=words(e[2]);return w.length&&w.every(x=>l.includes(x))});
 if(!hit.length&&l.length>1){const p=label.toLowerCase().trim();hit=BOXES().filter(e=>String(D.G[e[5]]).toLowerCase().includes(p))}
 return hit.length==1?hit[0][0]:null}
 function keep(){ls.set('asi:'+unit(),JSON.stringify(V));api('/_sub',{method:'PUT',body:JSON.stringify(V._sub||{})}).catch(()=>say('Sub-entries kept on this device only'))}
-function total(k){const on=V._sub[k].filter(s=>s.on);save(k,on.length?String(Math.round(on.reduce((a,s)=>a+s.v,0))):'')}
+function total(k){const on=V._sub[k].filter(s=>s.on);save(k,on.length?exact(on.map(s=>s.v)):'')}
 // Scanned figures wait here until the user confirms them
 let PEND=null,QUEUE=[],CUR=null,LAKH=false;
 function addSub(k,l,v){if(PEND){if(PEND.some(x=>x.k==k&&x.l==l&&x.v==v))return false;PEND.push({k,l,v,f:CUR});return true}V._sub=V._sub||{};const a=V._sub[k]=V._sub[k]||[];if(a.some(s=>s.l==l&&s.v==v))return false;
@@ -234,19 +294,21 @@ if(prev!==undefined&&op&&D.E.find(e=>e[0]==k)[3]=='Closing')addSub(op[0],l,prev)
 function checkFile(blocks,file){OPEN=[];
 LAKH=/in\s+(lakh|lac|lnkh|inkh)/i.test(blocks.map(b=>(b.text||'')+(b.table_body||'')).join(' '));
 const cf=new Set(blocks.filter(b=>/cash\s*flow\s*statement/i.test((b.text||'')+(b.table_body||''))&&b.page_idx>=0).map(b=>b.page_idx));
-blocks=blocks.filter(b=>!cf.has(b.page_idx));PEND=[];const tables=blocks.filter(b=>b.table_body).map(b=>({p:b.page_idx+1,r:cells(b.table_body)}));
+blocks=blocks.filter(b=>!cf.has(b.page_idx));PEND=[];const tables=blocks.filter(b=>b.table_body).map(b=>({p:b.page_idx+1,r:noteless(cells(b.table_body))}));
 const fa=assetFill(tables.map(t=>t.r));let done=0,review=0;
 if(fa)for(const t of tables)for(const line of t.r){const c=line.split(' | ');if(c.length!=8||/^total/i.test(c[0]))continue;
 const h=Object.keys(fa.sum).find(h=>fa.sum[h].from.includes(c[0]));if(!h)continue;const n=c.slice(2).map(x=>amt(x)||0);
 for(const[col,v]of[['add',n[1]+n[2]],['dep',n[4]]])if(v&&addSub('C_'+h+'_'+col,c[0]+' (page '+t.p+')',v))done++}
-for(const t of tables){const cols=yearColumns(t.r);for(const line of t.r){const c=line.split(' | ');if(c.length==8&&!cols)continue;
-const at=/^\d{6,8}$/.test(c[0])?2:1,label=c.slice(0,at).join(' '),nums=figures(c,at,cols);
-if(!/[a-z]/i.test(label)||/^(total|opening balance|balance as)/i.test(label))continue;
+for(const t of tables)for(const line of t.r){const c=line.split(' | ');if(c.length==8)continue;
+const at=/^\d{6,8}$/.test(c[0])?2:1,label=c.slice(0,at).join(' '),nums=c.slice(at).map(x=>x.trim()=='-'?0:amt(x)).filter(x=>!isNaN(x));
+if(!/[a-z]/i.test(label)||/^(total|opening balance|balance as|particulars)/i.test(label))continue;
 if(label.length>60||!nums.length){if(/\d,\d{3}/.test(line))review++;continue}
 const x={l:label+' (page '+t.p+')',label,cur:nums[0],prev:nums[1]},rule=excluded(label),k=rule?null:match(label);
+if(!x.cur&&!x.prev)continue;
+if(/(profit|loss).*before.*tax/i.test(label)){V._pl=String(times(x.cur,LAKH?100000:1));V._plsrc=x.l;saveChecks();continue}
 if(rule){SKIPPED.push(x.l+': '+rule.name);continue}
-if(k){put(k,x.l,x.cur,x.prev);done++}else OPEN.push(x)}}
-QUEUE.push(...PEND,...OPEN.map(x=>({k:'',l:x.l,v:x.cur,f:CUR})));PEND=null;OPEN=[];draw();tray();
+if(k){put(k,x.l,x.cur,x.prev);done++}else OPEN.push(x)}
+QUEUE.push(...PEND,...OPEN.map(x=>({k:'',l:x.l,v:x.cur,f:CUR,label:x.label,hint:suggest(x.label)})));PEND=null;OPEN=[];draw();tray();
 return done+' entries placed under items, '+OPEN.length+' to assign, '+review+' merged rows to enter by hand, '+SKIPPED.length+' left out by the instruction rules.'+(fa?'':' Asset table not found or totals differ.')}
 function tray(){let t=$('tray');if(!t){t=document.createElement('details');t.id='tray';t.style.cssText='padding:8px 16px;max-height:40vh;overflow:auto';$('m').before(t)}
 t.textContent='';t.hidden=!OPEN.length&&!SKIPPED.length;el('summary',{textContent:OPEN.length+' to assign, '+SKIPPED.length+' left out (tap)'},t);
@@ -255,10 +317,14 @@ OPEN.forEach((x,i)=>{const d=el('div',{textContent:x.l+': '+x.cur+' '},t),s=el('
 for(const e of BOXES())el('option',{textContent:e[1]+' '+e[2]+' / '+e[3],value:e[0]},s);
 s.onchange=()=>{const m=JSON.parse(ls.get('asi:map')||'{}');m[x.label]=s.value;ls.set('asi:map',JSON.stringify(m));put(s.value,x.l,x.cur,x.prev);OPEN.splice(i,1);keep();draw();tray()}})}
 function subs(){for(const i of document.querySelectorAll('#m input[data-k]')){const k=i.dataset.k,a=(V._sub||{})[k];if(!a||!a.length)continue;
-const d=document.createElement('details');i.after(d);el('summary',{textContent:a.length+' sub-entries'},d);
-a.forEach((s,n)=>{const r=el('label',{},d);r.style.display='block';const c=el('input',{type:'checkbox',checked:s.on},r);r.append(' '+s.l+': '+s.v+' ');
-c.onchange=()=>{s.on=c.checked;total(k);keep()};
-el('button',{textContent:'Remove',onclick:()=>{a.splice(n,1);total(k);keep();draw()}},r)})}}
+const d=el('details',{}),box=i.closest('.field-card')||i.parentNode,sum=el('summary',{},d);box.after(d);d.dataset.k=k;d.open=OPENED.has(k);d.ontoggle=()=>d.open?OPENED.add(k):OPENED.delete(k);
+const on=a.filter(s=>s.on),t=exact(on.map(s=>s.v));sum.textContent=on.length+' of '+a.length+' entries = ₹'+inr(t);
+a.forEach((s,n)=>{const r=el('label',{},d);r.style.display='block';const c=el('input',{type:'checkbox',checked:s.on},r);r.append(' '+(s.on?'+ ':'(not added) ')+s.l+': ₹'+inr(dec(big(s.v)||0n))+' ');
+c.onchange=()=>{s.on=c.checked;total(k);keep();draw()};
+el('button',{type:'button',textContent:'Remove',onclick:()=>{a.splice(n,1);total(k);keep();draw()}},r)});
+el('div',{textContent:'Total of ticked entries: ₹'+inr(t)},d);
+if(on.length&&big(V[k])!==big(t))el('div',{textContent:'Warning: the box shows '+(V[k]||'nothing')+', which differs from these entries.'},d).style.color='#b3261e'}}
+const OPENED=new Set();
 const drawBase=draw;draw=function(){drawBase();subs()};
 (()=>{const g=$('pg'),add=(id,before)=>{const d=document.createElement('div');d.id=id;g.insertBefore(d,before);return d};
 const h=add('ph',g.firstChild);h.textContent='Loading data';h.style.cssText='font-size:24px;font-weight:bold';
@@ -266,12 +332,30 @@ add('pf',$('pb'));add('pm',null).style.fontSize='20px';add('pl',null);
 const x=document.createElement('button');x.textContent='Hide';x.onclick=()=>g.classList.add('min');g.append(x);
 const c=document.createElement('style');c.textContent='#pg:not([hidden]){position:fixed;inset:0;z-index:99;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:#14322d;color:#fff}#pg progress{max-width:480px}#pg.min:not([hidden]){inset:auto 0 0 0;flex-direction:row;flex-wrap:wrap;gap:8px;padding:8px}#pg.min #ph,#pg.min button,#pg.min progress{display:none}';
 document.head.append(c);$('bf').addEventListener('change',()=>g.classList.remove('min'))})();
-async function onePage(body,name){const r=await fetch('/scan',{method:'POST',body,headers:{'X-Name':encodeURIComponent(name)}}).catch(()=>null);return scanResult(r)}
-async function parts(f){if(!/\.pdf$/i.test(f.name)||!window.PDFLib)return[{body:f,n:0}];
-try{const src=await PDFLib.PDFDocument.load(await f.arrayBuffer());return src.getPageIndices().map(k=>({n:k+1,make:async()=>{const d=await PDFLib.PDFDocument.create();const[pg]=await d.copyPages(src,[k]);d.addPage(pg);return new Blob([await d.save()],{type:'application/pdf'})}}))}catch(e){return[{body:f,n:0}]}}
+// Centre pop-up: upload percentage, then the scanner's stage, then what was fetched
+let POP=null;
+function popup(){POP?.back.remove();const back=el('div',{id:'up'},document.body),box=el('div',{id:'upb'},back);back.setAttribute('role','dialog');
+POP={back,title:el('b',{},box),bar:el('progress',{max:100},box),text:el('div',{},box),acts:el('div',{className:'rvbar'},box)};
+el('button',{textContent:'Hide',onclick:()=>back.hidden=true},POP.acts)}
+function status(title,text,pct){if(!POP)return;POP.title.textContent=title;POP.text.textContent=text;if(pct==null)POP.bar.removeAttribute('value');else POP.bar.value=pct}
+function summary(title,text){if(!POP)return;status(title,text+'\n'+INS,100);POP.back.hidden=false;POP.acts.textContent='';
+const b=(t,f,c)=>el('button',{textContent:t,className:c||'',onclick:()=>{POP.back.remove();f&&f()}},POP.acts);
+if(QUEUE.length){b('Review',review,'ok');b('Verify many',many)}b('Close')}
+function send(body,name){return new Promise(done=>{const x=new XMLHttpRequest();x.open('POST','/scan');x.setRequestHeader('X-Name',encodeURIComponent(name));
+x.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded/e.total*100);status('Uploading '+name,p+'% sent',p)}};
+x.onload=()=>done(new Response(x.responseText,{status:x.status}));x.onerror=x.onabort=()=>done(null);x.send(body)})}
+async function onePage(body,name){status('Uploading '+name,'Starting');const r=await send(body,name);let live=true,timer;
+const poll=async()=>{try{const p=await(await fetch('/progress',{cache:'no-store'})).json();if(live&&p.busy)status('Scanning '+name,p.now+(p.total?' ('+p.total+' pages)':'')+'\n'+p.seconds+' seconds so far')}catch(e){}if(live)timer=setTimeout(poll,2000)};
+if(r&&r.ok){status('Scanning '+name,'Upload complete');poll()}
+try{return await scanResult(r)}finally{live=false;clearTimeout(timer)}}
+async function parts(f){
+  // Keep the original PDF intact: MinerU parses the full document in one call,
+  // preserving page indices and allowing cross-page table context.
+  return [{body:f,n:0}];
+}
 $('bf').onchange=async()=>{if(!unit()){say('Enter the Unit ID first, then choose the file');$('bf').value='';return}
-const files=[...$('bf').files],id=unit();$('bf').disabled=true;await RULES;await loadNames();
-QUEUE=[];SKIPPED=[];SCANS=[];LINES=[];ADDED=DONE=0;MULT=null;$('dj').disabled=true;$('pg').hidden=true;let shown=false,lakh=false;const failed=[];
+const files=[...$('bf').files],id=unit();$('bf').disabled=true;await RULES;
+popup();QUEUE=[];SKIPPED=[];SCANS=[];LINES=[];ADDED=0;MULT=null;$('dj').disabled=true;$('pg').hidden=true;let lakh=false;const failed=[];
 const add=(f,x,p)=>{if(/\d/.test(x))LINES.push({x:x.trim(),at:f.name+(p?', page '+p:'')})};
 try{for(const f of files){
 if(!/\.(pdf|jpe?g|png|tiff?|bmp|webp|json)$/i.test(f.name)){const t=await f.text();(t.match(/<table[\s\S]*?<\/table>/gi)||[]).forEach(h=>cells(h).forEach(x=>add(f,x)));t.replace(/<table[\s\S]*?<\/table>/gi,'').split('\n').forEach(x=>add(f,x));continue}
@@ -283,11 +367,12 @@ const j=JSON.parse(t);if(!Array.isArray(j))throw Error('not a content list');if(
 if(part.n)j.forEach(b=>b.page_idx=part.n-1);all.push(...j);
 CUR=f;checkFile(j,f.name);lakh=lakh||LAKH;LAKH=lakh;
 for(const b of j){const pn=b.page_idx>=0?b.page_idx+1:0;(b.table_body?cells(b.table_body):String(b.text||'').split('\n')).forEach(x=>add(f,x,pn))}
-badge();if(QUEUE.length&&!shown){shown=true;review()}}
+badge()}
 catch(e){failed.push((part.n?'page '+part.n:f.name)+' ('+e.message+')');if(id!==unit()||/server|scanner|Codespace/i.test(e.message))throw e}}
 if(all.length&&!isJson){SCANS.push({name:f.name.replace(/\.[^.]+$/,'')+'.json',text:JSON.stringify(all)});$('dj').disabled=false}}
-say('Scanning finished. '+QUEUE.length+' figures waiting.'+(failed.length?' Failed: '+failed.join('; '):''))}
-catch(e){PEND=null;say('Stopped: '+e.message)}
+say('Scanning finished. '+QUEUE.length+' figures waiting.'+(failed.length?' Failed: '+failed.join('; '):''));
+summary(failed.length?'Scan finished with problems':'Data fetched',QUEUE.length+' figures waiting for your check.\n'+SKIPPED.length+' left out by the instruction rules.'+(failed.length?'\nFailed: '+failed.join('; '):''))}
+catch(e){PEND=null;say('Stopped: '+e.message);summary('Scan stopped',e.message)}
 SCANNING='';$('bf').disabled=false;$('bf').value='';badge()};
 $('m').addEventListener('focusin',ev=>{const i=ev.target,k=i.dataset&&i.dataset.k;if(!k)return;const e=D.E.find(e=>e[0]==k),h=$('h'),help=h.textContent,got=(V._src||{})[k];h.textContent='';
 el('b',{textContent:'Pick from: '+(RULE[k.split('_').slice(0,2).join('_')]||'No source rule for this item. See the instruction below.')},h);
@@ -300,39 +385,97 @@ el('div',{textContent:help},h)});
 $('m').addEventListener('change',ev=>{const k=ev.target.dataset&&ev.target.dataset.k;if(k&&(V._src||{})[k])setSrc(k,null)});
 function setSrc(k,t){V._src=V._src||{};if(t)V._src[k]=t;else delete V._src[k];ls.set('asi:'+unit(),JSON.stringify(V));api('/_src/'+k,{method:'PUT',body:JSON.stringify(t)}).catch(()=>say('Source note kept on this device only'))}
 $('dj').onclick=()=>{for(const f of SCANS)el('a',{href:URL.createObjectURL(new Blob([f.text],{type:'application/json'})),download:f.name}).click()};
-async function showPage(box,x){box.textContent='';const n=+((x.l.match(/\(page (\d+)\)/)||[])[1]||0),f=x.f;
-if(!f||!n){box.textContent='Page preview not available. Check your copy of the balance sheet.';return}
-try{if(/\.pdf$/i.test(f.name)){if(!f.doc){pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';f.doc=pdfjsLib.getDocument({data:await f.arrayBuffer(),isEvalSupported:false}).promise}
-const pg=await(await f.doc).getPage(n),vp=pg.getViewport({scale:2}),c=el('canvas',{width:vp.width,height:vp.height},box);await pg.render({canvasContext:c.getContext('2d'),viewport:vp}).promise}
-else if(/\.(jpe?g|png|webp|bmp)$/i.test(f.name))el('img',{src:URL.createObjectURL(f)},box);else box.textContent='Page preview not available.'}catch(e){box.textContent='Could not show the page: '+e.message}
-if(box.firstChild&&box.firstChild.style)box.firstChild.onclick=ev=>ev.target.classList.toggle('zoom')}
-let SCANNING='',ADDED=0,DONE=0,MULT=null;
+const pageOf=x=>+((x.l.match(/\(page (\d+)\)/)||[])[1]||0);
+// Every source page of one entry, stacked in page order
+async function showPages(box,list){box.textContent='';const seen=[];
+for(const x of list){const n=pageOf(x);if(!seen.some(s=>s.f===x.f&&s.n===n))seen.push({f:x.f,n})}
+seen.sort((a,b)=>a.n-b.n);
+const slots=seen.map(s=>{const d=el('div',{className:'rvpg'},box);d.dataset.n=s.n;el('small',{textContent:s.f&&s.n?s.f.name+', page '+s.n:'Source page not known'},d);return[s,d]});
+for(const [{f,n},d] of slots){if(!d.isConnected)return;if(!f||!n){el('div',{textContent:'Check your copy of the balance sheet.'},d);continue}
+try{let img;if(/\.pdf$/i.test(f.name)){if(!f.doc){pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';f.doc=pdfjsLib.getDocument({data:await f.arrayBuffer(),isEvalSupported:false}).promise}
+const pg=await(await f.doc).getPage(n),vp=pg.getViewport({scale:2});img=el('canvas',{width:vp.width,height:vp.height},d);await pg.render({canvasContext:img.getContext('2d'),viewport:vp}).promise}
+else if(/\.(jpe?g|png|webp|bmp)$/i.test(f.name))img=el('img',{src:URL.createObjectURL(f)},d);else el('div',{textContent:'Page preview not available.'},d);
+if(img)img.onclick=()=>img.classList.toggle('zoom')}catch(e){el('div',{textContent:'Could not show the page: '+e.message},d)}}}
+// Open the block that holds this entry and bring its box into view
+function jump(k){const e=D.E.find(e=>e[0]==k);if(!e)return;B=e[1];$('q').value='';$('pe').checked=false;draw();
+const i=document.querySelector('#m input[data-k="'+k+'"]');if(i)i.scrollIntoView({block:'center'})}
+// Take the next entry in schedule order (block by block), with all its lines from all pages
+function takeEntry(){if(!QUEUE.length)return[];const at=x=>{const n=D.E.findIndex(e=>e[0]==x.k);return n<0?1e9:n};
+const first=QUEUE.reduce((a,x)=>at(x)<at(a)?x:a),group=first.k?QUEUE.filter(x=>x.k==first.k):[first];
+QUEUE=QUEUE.filter(x=>!group.includes(x));return group.sort((a,b)=>pageOf(a)-pageOf(b))}
+let SCANNING='',ADDED=0,MULT=null;
 const rvBtn=el('button',{textContent:'Review',hidden:true,onclick:()=>review()},$('t'));
-function badge(){rvBtn.hidden=!QUEUE.length;rvBtn.textContent='Review '+QUEUE.length+' figures'}
+const manyBtn=el('button',{textContent:'Verify many',hidden:true,onclick:()=>many()},$('t'));
+// Tick whole blocks or single items and confirm them together
+function many(){if($('rv'))return;const id=unit(),ov=el('div',{id:'rv'},document.body),page=el('div',{id:'rvp'},ov),pop=el('div',{id:'rvb'},ov);
+const close=m=>{ov.remove();badge();say(m);draw()};
+el('b',{textContent:'Select blocks or items to confirm'},pop);
+el('small',{textContent:'Tap "Show pages" to check an item against its source. Unplaced figures stay in Review.'},pop);
+const u=el('select',{},pop);el('option',{value:100000,textContent:'Sheet is in lakhs'},u);el('option',{value:1,textContent:'Sheet is in rupees'},u);u.value=MULT??(LAKH?100000:1);
+const groups=[],blocks=[],now=el('small',{});
+const val=x=>times(x.v,u.value),money=v=>'₹'+v.toLocaleString('en-IN');
+const sync=()=>{for(const b of blocks){const n=b.items.filter(g=>g.c.checked).length;b.c.checked=n==b.items.length;b.c.indeterminate=n>0&&n<b.items.length}
+const on=groups.filter(g=>g.c.checked);now.textContent=on.length+' of '+groups.length+' items selected';
+for(const g of groups)g.info.textContent=g.list.map(x=>x.l+': '+money(val(x))).join('\n')+'\nTotal '+'₹'+inr(exact(g.list.map(val)))+(V[g.e[0]]?'. Box now has '+V[g.e[0]]:'')};
+for(const e of D.E){const list=QUEUE.filter(x=>x.k==e[0]);if(!list.length)continue;
+let b=blocks.find(b=>b.id==e[1]);if(!b){const lab=el('label',{className:'rvl'},pop);b={id:e[1],items:[],c:el('input',{type:'checkbox'},lab)};lab.append(' '+bname(e[1])+': '+HEADS[e[1]]);blocks.push(b);
+b.c.onchange=()=>{b.items.forEach(g=>g.c.checked=b.c.checked);sync()}}
+const d=el('div',{className:'rvline'},pop),lab=el('label',{},d),g={e,list,c:el('input',{type:'checkbox'},lab)};lab.append(' '+e[2]+' / '+e[3]);
+g.info=el('small',{},d);g.info.style.whiteSpace='pre-line';g.c.onchange=sync;
+el('button',{textContent:'Show pages',onclick:()=>{jump(e[0]);showPages(page,list)}},d);b.items.push(g);groups.push(g)}
+if(!groups.length)el('div',{textContent:'No placed figures are waiting. Use Review for unplaced ones.'},pop);
+u.onchange=()=>{MULT=+u.value;sync()};pop.append(now);sync();
+const bar=el('div',{className:'rvbar'},pop);
+el('button',{textContent:'✓ Confirm selected',className:'ok',onclick:()=>{if(id!==unit())return close('Unit ID changed, review stopped');
+const on=groups.filter(g=>g.c.checked);if(!on.length){now.textContent='Tick a block or an item first';return}
+V._sub=V._sub||{};let n=0;for(const g of on){const k=g.e[0],a=(V._sub[k]||[]).filter(y=>!g.list.some(x=>x.l==y.l));for(const x of g.list)a.push({l:x.l,v:val(x),on:true});V._sub[k]=a;total(k);n+=g.list.length;QUEUE=QUEUE.filter(x=>!g.list.includes(x))}
+keep();ADDED+=n;close(n+' figures confirmed, '+QUEUE.length+' waiting')}},bar);
+el('button',{textContent:'Close',onclick:()=>close('Nothing more confirmed')},bar)}
+function badge(){rvBtn.hidden=manyBtn.hidden=!QUEUE.length;rvBtn.textContent='Review '+QUEUE.length+' figures'}
 function review(){if($('rv'))return;const id=unit(),ov=el('div',{id:'rv'},document.body),page=el('div',{id:'rvp'},ov),pop=el('div',{id:'rvb'},ov);
 const close=m=>{ov.remove();badge();say(m);draw()};
 const next=()=>{if(!ov.isConnected)return;pop.textContent='';
 if(id!==unit())return close('Unit ID changed, review stopped');
-const x=QUEUE.shift();badge();
-if(!x){if(!SCANNING)return close(ADDED+' figures confirmed');page.textContent='';el('b',{textContent:'Waiting for the next figures…'},pop);const w=el('div',{textContent:SCANNING},pop);el('button',{textContent:'Close',onclick:()=>close('Scanning continues')},pop);
+const group=takeEntry();badge();
+if(!group.length){if(!SCANNING)return close(ADDED+' figures confirmed');page.textContent='';el('b',{textContent:'Waiting for the next figures…'},pop);const w=el('div',{textContent:SCANNING},pop);el('button',{textContent:'Close',onclick:()=>close('Scanning continues')},pop);
 const t=setInterval(()=>{if(!ov.isConnected)return clearInterval(t);w.textContent=SCANNING;if(QUEUE.length||!SCANNING){clearInterval(t);next()}},1000);return}
-DONE++;el('b',{textContent:'Check figure '+DONE+' ('+QUEUE.length+' waiting)'},pop);
-const st=el('small',{textContent:SCANNING},pop);const t=setInterval(()=>{if(!st.isConnected)return clearInterval(t);st.textContent=SCANNING||'Scanning finished'},1000);
-el('div',{className:'rvl',textContent:x.l},pop);
+const key=group[0].k;if(key)jump(key);
+const title=el('b',{},pop),st=el('small',{textContent:SCANNING},pop);const t=setInterval(()=>{if(!st.isConnected)return clearInterval(t);st.textContent=SCANNING||'Scanning finished'},1000);
 const s=el('select',{},pop);el('option',{value:'',textContent:'Choose block and item…'},s);
-const list=BOXES();const own=D.E.find(e=>e[0]==x.k);if(own&&!list.includes(own))list.unshift(own);
-for(const e of list)el('option',{value:e[0],textContent:'Block '+e[1]+' · '+e[2]+' / '+e[3]},s);s.value=x.k;
+const list=BOXES();const own=D.E.find(e=>e[0]==key);if(own&&!list.includes(own))list.unshift(own);
+for(const e of list)el('option',{value:e[0],textContent:'Block '+e[1]+' · '+e[2]+' / '+e[3]},s);s.value=key||group[0].hint?.k||'';
+if(!key&&group[0].hint)el('small',{textContent:'Suggested from the instructions (matching words: '+group[0].hint.hit.join(', ')+'). Check before confirming.'},pop);
 const u=el('select',{},pop);el('option',{value:100000,textContent:'Sheet is in lakhs'},u);el('option',{value:1,textContent:'Sheet is in rupees'},u);u.value=MULT??(LAKH?100000:1);
-el('small',{textContent:'Read from sheet: '+x.v+' · Value to enter (₹):'},pop);
-const i=el('input',{type:'text',inputMode:'decimal'},pop),now=el('small',{},pop);
-const fill=()=>i.value=Math.round(x.v*u.value),cur=()=>now.textContent=s.value&&V[s.value]?'Box now has '+V[s.value]+'. Confirmed lines in one box are added together.':'';
-fill();cur();u.onchange=()=>{MULT=+u.value;fill()};s.onchange=cur;showPage(page,x);
+const rows=group.map(x=>{const d=el('div',{className:'rvline'},pop),lab=el('label',{},d),c=el('input',{type:'checkbox',checked:true},lab);lab.append(' '+x.l);
+el('small',{textContent:'Read from sheet: '+x.v+' · Value to enter (₹):'},d);const i=el('input',{type:'text',inputMode:'decimal'},d);
+i.onfocus=()=>page.querySelector('.rvpg[data-n="'+pageOf(x)+'"]')?.scrollIntoView({block:'start'});return{x,c,i}});
+const now=el('small',{},pop),num=r=>Number(r.i.value.replace(/,/g,''));
+const sum=()=>{const on=rows.filter(r=>r.c.checked);now.textContent=on.length+' of '+rows.length+' lines ticked, total ₹'+inr(exact(on.map(r=>num(r))))+(s.value&&V[s.value]?'. Box now has '+V[s.value]+'.':'')};
+const fill=()=>{rows.forEach(r=>r.i.value=times(r.x.v,u.value));sum()};
+const head=()=>{const e=D.E.find(e=>e[0]==s.value);title.textContent=e?bname(e[1])+': '+e[2]+' / '+e[3]:'Not placed yet: choose its block and item'};
+head();if(s.value&&!key){title.textContent='Suggestion, '+title.textContent;jump(s.value)}fill();u.onchange=()=>{MULT=+u.value;fill()};s.onchange=()=>{head();sum();jump(s.value)};rows.forEach(r=>{r.c.onchange=sum;r.i.oninput=sum});showPages(page,group);
+// Verify all placed figures, or one block only, with a second tap to confirm
+const blockOf=k=>(D.E.find(e=>e[0]==k)||[])[1];
+const bulk=el('div',{className:'rvline'},pop),pick=el('select',{},bulk),go=el('button',{},bulk);
+const waiting=()=>[...rows.filter(r=>r.c.checked&&s.value).map(r=>({k:s.value,x:r.x,v:num(r),cur:true})),...QUEUE.filter(x=>x.k).map(x=>({k:x.k,x,v:times(x.v,u.value)}))];
+el('option',{value:'',textContent:'All blocks'},pick);
+for(const b of [...new Set(waiting().map(w=>blockOf(w.k)))].sort())el('option',{value:b,textContent:'Only '+bname(b)},pick);
+const scope=()=>waiting().filter(w=>!pick.value||blockOf(w.k)==pick.value);
+let armed=false;const label=()=>{armed=false;go.textContent=(pick.value?'Verify this block':'✓ Verify all')+' ('+scope().length+')'};
+label();pick.onchange=label;[u,s].forEach(x=>x.addEventListener('change',label));rows.forEach(r=>{r.c.addEventListener('change',label);r.i.addEventListener('input',label)});
+go.onclick=()=>{if(id!==unit())return close('Unit ID changed, review stopped');const list=scope();
+if(!list.length){go.textContent='No placed figures to verify';return}
+if(list.some(w=>isNaN(w.v))){go.textContent='Correct the number above first';return}
+if(!armed){armed=true;go.textContent='Tap again to confirm '+list.length+' figures, total ₹'+inr(exact(list.map(w=>w.v)));return}
+V._sub=V._sub||{};for(const k of new Set(list.map(w=>w.k))){const mine=list.filter(w=>w.k==k),a=(V._sub[k]||[]).filter(y=>!mine.some(w=>w.x.l==y.l));for(const w of mine)a.push({l:w.x.l,v:w.v,on:true});V._sub[k]=a;total(k)}
+keep();ADDED+=list.length;const done=list.map(w=>w.x);QUEUE=QUEUE.filter(x=>!done.includes(x));
+if(!list.some(w=>w.cur))QUEUE.push(...group);next()};
 const bar=el('div',{className:'rvbar'},pop);
-el('button',{textContent:'✓ Confirm',className:'ok',onclick:()=>{const k=s.value,v=Number(i.value.replace(/,/g,''));
+el('button',{textContent:'✓ Confirm entry',className:'ok',onclick:()=>{const k=s.value,on=rows.filter(r=>r.c.checked);
 if(id!==unit())return close('Unit ID changed, review stopped');
-if(!k||!i.value.trim()||isNaN(v)){now.textContent='Choose the item and enter a number first';return}
-V._sub=V._sub||{};const a=(V._sub[k]||[]).filter(y=>y.l!=x.l);a.push({l:x.l,v,on:true});V._sub[k]=a;total(k);keep();learn(x.l,k);ADDED++;next()}},bar);
-el('button',{textContent:'Skip',onclick:next},bar);el('button',{textContent:'Close',onclick:()=>{QUEUE.unshift(x);DONE--;close('Review paused. Tap Review to continue')}},bar)};
+if(!k||!on.length||on.some(r=>!r.i.value.trim()||isNaN(num(r)))){now.textContent='Choose the item, tick at least one line and enter numbers';return}
+V._sub=V._sub||{};const a=(V._sub[k]||[]).filter(y=>!group.some(x=>x.l==y.l));for(const r of on)a.push({l:r.x.l,v:num(r),on:true});V._sub[k]=a;total(k);keep();ADDED+=on.length;if(!key&&group[0].label){const m=JSON.parse(ls.get('asi:map')||'{}');m[group[0].label]=k;ls.set('asi:map',JSON.stringify(m))}next()}},bar);
+el('button',{textContent:'Skip',onclick:next},bar);el('button',{textContent:'Close',onclick:()=>{QUEUE.unshift(...group);close('Review paused. Tap Review to continue')}},bar)};
 next()}
 $('q').oninput=$('pe').onchange=draw;
 $('nx').onclick=()=>{const a=[...document.querySelectorAll('#g input')],f=a.indexOf(document.activeElement),n=a.slice(f+1).concat(a).find(i=>!i.value&&!i.disabled&&!i.readOnly&&i.dataset.k[0]!='A');if(n)n.focus();else say('No empty box in this view')};
@@ -342,4 +485,103 @@ const t=[['Block','Item','Column','Value']].concat(D.E.map(e=>[e[1],e[2],e[3],V[
 el('a',{href:URL.createObjectURL(new Blob(['\ufeff'+t],{type:'text/csv'})),download:'ASI_'+(unit()||'unit')+'.csv'}).click()};
 new ResizeObserver(()=>document.body.style.setProperty('--t',document.querySelector('header').offsetHeight+'px')).observe(document.querySelector('header'));
 draw();
+// All options live in a hidden right-hand sidebar; it closes after a choice is made
+(()=>{const side=el('aside',{id:'side'},document.body),box=el('div',{id:'sidein'},side),arrow=el('button',{id:'arrow',type:'button'},document.body);
+box.append($('u'),$('s'),el('small',{id:'ins'}),$('t'));insShow();
+el('button',{textContent:'Reload instructions',onclick:loadRules},$('t'));
+el('button',{textContent:'Where entries go',onclick:async()=>{await RULES;const back=el('div',{id:'up'},document.body),b=el('div',{id:'upb'},back);b.style.textAlign='left';
+el('b',{textContent:INS},b);const txt=v=>v?typeof v=='string'?v:Object.values(v).map(txt).join('; '):'';
+for(const e of BOXES()){const id=e[0].replace(/_[^_]+$/,''),it=ITEMS[id]||{};el('div',{textContent:'Block '+e[1]+': '+e[2]+' / '+e[3]+'\n'+(txt([it.sourceRule,it.itemRules])||RULE[id]||'No rule for this item')},b)}
+el('button',{textContent:'Close',onclick:()=>back.remove()},el('div',{className:'rvbar'},b))}},$('t'));
+const show=o=>{side.classList.toggle('open',o);arrow.textContent=o?'›':'‹';arrow.ariaLabel=o?'Close options':'Open options';arrow.ariaExpanded=o};
+arrow.onclick=()=>show(!side.classList.contains('open'));
+box.addEventListener('click',e=>{if(e.target.closest('button'))show(false)});
+box.addEventListener('change',e=>{if(e.target.id!=='q'&&(e.target.id!=='u'||unit()))show(false)});
+box.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.target.id==='q'||e.target.id==='u'))show(false)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')show(false)});
+document.addEventListener('pointerdown',e=>{if(!side.contains(e.target)&&e.target!==arrow)show(false)});
+show(!unit())})();
+// Swap the whole Opening and Closing data set (Block D) in one go
+function swapOpenClose(){if(!unit())return say('Enter Unit ID first');
+const keys=D.E.filter(e=>e[1]=='D'&&e[3]=='Opening').map(e=>[e[0],e[0].replace(/_open$/,'_close')]).filter(p=>D.E.some(e=>e[0]==p[1]));
+if(!confirm('Swap ALL Opening and Closing values in Block D for unit '+unit()+'?'))return;
+const flip=o=>{if(!o)return;for(const[a,b]of keys){const x=o[a],y=o[b];if(y===undefined)delete o[a];else o[a]=y;if(x===undefined)delete o[b];else o[b]=x}};
+const ch={};flip(V);flip(V._sub);flip(V._src);
+const other=Object.fromEntries(keys.flatMap(([a,b])=>[[a,b],[b,a]]));QUEUE.forEach(x=>{if(other[x.k])x.k=other[x.k]});
+for(const p of keys)for(const k of p){V[k]=V[k]??'';ch[k]=V[k]}
+Object.assign(ch,recalc());ls.set('asi:'+unit(),JSON.stringify(V));draw();say('Opening and Closing swapped');
+Promise.all([api('',{method:'PATCH',body:JSON.stringify(ch)}),api('/_sub',{method:'PUT',body:JSON.stringify(V._sub||{})}),api('/_src',{method:'PUT',body:JSON.stringify(V._src||{})})]).catch(()=>say('Swapped on this device only, not in Firebase'))}
+// Preview of everything entered, printed or saved as PDF from the browser
+function preview(){if(!unit())return say('Enter Unit ID first');$('pr')?.remove();
+const pr=el('div',{id:'pr'},document.body),bar=el('div',{className:'rvbar'},pr),title=document.title;bar.style.top='0';
+el('button',{textContent:'Save as PDF',className:'ok',onclick:()=>{document.title='ASI_2025-26_'+unit();print();document.title=title}},bar);
+el('button',{textContent:'Close',onclick:()=>pr.remove()},bar);
+el('div',{textContent:'CONFIDENTIAL · Working copy, not the official return'},pr);
+el('h1',{textContent:'Annual Survey of Industries 2025-26: data entry sheet'},pr);
+el('div',{textContent:'Unit ID: '+unit()+(QUEUE.length?' · WARNING: '+QUEUE.length+' scanned figures are not yet verified':'')},pr);
+const ORDER={C:sumCols('C'),D:['Opening','Closing'],H:['NPC-MS code','Description','Unit','Quantity','Value (Rs)'],I:['NPC-MS code','Description','Unit','Quantity','Value (Rs)'],J:['NPC-MS code','Description','Unit','Quantity made','Quantity sold','Gross sale value','GST','Other taxes','Other distributive','Subsidy']};
+for(const b of new Set(D.E.map(e=>e[1]))){const rows=new Map();
+for(const e of D.E.filter(e=>e[1]==b)){if(!rows.has(e[2]))rows.set(e[2],{});rows.get(e[2])[e[3]]=V[e[0]]||''}
+const cols=ORDER[b]||[...new Set(D.E.filter(e=>e[1]==b).map(e=>e[3]))];
+if(b=='E')cols.splice(2,0,'Man-days total');
+if(b=='E')for(const r of rows.values()){const l=[r['Man-days manufacturing'],r['Man-days non-manufacturing']];if(l.some(v=>v))r['Man-days total']=exact(l)}
+const no=name=>parseInt(name,10);
+if(b=='C')for(const[name,r]of rows)for(const c in DERIVED)r[c]=cell(b,no(name),c).v;
+for(const[num,label]of SUB[b]||[]){const r={};for(const c of sumCols(b))r[c]=cell(b,num,c).v;
+if(b=='E')r['Man-days total']=exact([r['Man-days manufacturing'],r['Man-days non-manufacturing']]);
+for(const k of [...rows.keys()])if(no(k)==num)rows.delete(k);rows.set(num+'. '+label,r)}
+const sorted=[...rows].sort((x,y)=>(no(x[0])||99)-(no(y[0])||99));
+el('h2',{textContent:bname(b)+': '+HEADS[b]},pr);const t=el('table',{},el('div',{className:'scroll'},pr)),head=el('tr',{},el('thead',{},t)),body=el('tbody',{},t);
+for(const c of ['Item',...cols])el('th',{textContent:c},head);
+for(const[name,r]of (b=='P2'?[...rows]:sorted)){const tr=el('tr',{},body);el('td',{textContent:name},tr);for(const c of cols)el('td',{textContent:r[c]??''},tr)}}}
+const basePreview=preview;preview=()=>{basePreview();const pr=$('pr');if(!pr)return;const notes=Object.values(V._note||{}).filter(n=>n&&(n.r||n.t));if(!notes.length)return;el('h2',{textContent:'Scrutiny remarks and doubtful entries'},pr);const t=el('table',{},pr);for(const n of notes){const r=el('tr',{},t);el('td',{textContent:n.t||''},r);el('td',{textContent:n.r||''},r)}};
+el('button',{textContent:'Swap Opening ↔ Closing',onclick:swapOpenClose},$('t'));
+el('button',{textContent:'Preview / Save PDF',onclick:preview},$('t'));
+// Checks: profit comparison, inconsistencies and remarks on doubtful entries
+function saveChecks(){if(!unit())return;ls.set('asi:'+unit(),JSON.stringify(V));api('',{method:'PATCH',body:JSON.stringify({_pl:V._pl||'',_plsrc:V._plsrc||'',_note:V._note||{}})}).catch(()=>say('Checks kept on this device only'))}
+function analyse(){const g=(b,n,c)=>cell(b,n,c).v,num=v=>Number(String(v||0).replace(/,/g,''))||0;
+const add=list=>list.reduce((t,[v,sign=1])=>t+BigInt(sign)*(big(v)||0n),0n);
+const F=n=>g('F',n,'Rs'),G=n=>g('G',n,'Rs'),J=c=>g('J',12,c),wage=c=>g('E',c,'Amount (Rs)');
+const output=add([[J('Gross sale value')],[J('GST'),-1],[J('Other taxes'),-1],[J('Other distributive'),-1],[J('Subsidy')],[g('D',6,'Closing')],[g('D',6,'Opening'),-1],...[1,2,3,4,6,7,8,11].map(n=>[G(n)])]);
+const input=add([...[1,2,3,4,6,7,8,11].map(n=>[F(n)]),[g('H',23,'Value (Rs)')],[g('I',7,'Value (Rs)')]]);
+const gva=output-input,emol=add([[g('E',10,'Wages (Rs)')],[wage(11)],[wage(12)],[wage(13)]]);
+const profit=gva-add([[g('C',13,'Depreciation for year')],[F(9)],[F(10)]])-emol;
+const missing=[[J('Gross sale value'),'Block J sales'],[g('H',23,'Value (Rs)')||g('I',7,'Value (Rs)'),'Blocks H/I inputs'],[g('E',10,'Wages (Rs)'),'Block E wages'],[g('C',13,'Depreciation for year'),'Block C depreciation']].filter(x=>!x[0]).map(x=>x[1]);
+const list=[],flag=(id,text)=>list.push({id,text});
+const wo=g('D',16,'Opening'),wc=g('D',16,'Closing');
+if(num(wo)<0||num(wc)<0)flag('wcneg','Negative working capital (Block D item 16). Give reasons in Block D and Block N.');
+if(num(wo)&&Math.abs(num(wc)-num(wo))/Math.abs(num(wo))>.25)flag('wcvar','Working capital changed by more than 25% (opening ₹'+inr(wo)+', closing ₹'+inr(wc||'0')+').');
+for(const e of D.E.filter(e=>e[1]=='D'&&e[3]=='Opening')){const c=V[e[0].replace(/_open$/,'_close')];if(!!num(V[e[0]])!==!!num(c))flag('d'+e[0],'Block D '+e[2]+': only '+(num(V[e[0]])?'Opening':'Closing')+' is filled.')}
+if(gva<0n)flag('gva','Gross value added is negative.');
+if(input>0n&&output>0n&&Number(output)/Number(input)<.5)flag('ratio','Output to input ratio is below 0.5. Recheck the basic entries.');
+const sales=num(J('Gross sale value')),distr=num(J('GST'))+num(J('Other taxes'))+num(J('Other distributive'));
+if(sales&&distr/sales>.2)flag('distr','Distributive expenses are more than 20% of gross sales.');
+if(num(wage(11))>.2*num(g('E',10,'Wages (Rs)'))&&num(wage(11)))flag('bonus','Bonus is more than 20% of total wages/salaries.');
+if(num(G(11))<num(F(11)))flag('resale','Sale value of goods sold as purchased (G11) is less than their purchase value (F11).');
+if(G(5)&&big(G(5))!==add([[G(11)],[F(11),-1]]))flag('g5','Block G item 5 does not equal G11 minus F11.');
+const semi=add([[g('D',5,'Closing')],[g('D',5,'Opening'),-1]]);if((G(7)||semi)&&(big(G(7))||0n)!==semi)flag('g7','Block G item 7 should be ₹'+inr(dec(semi))+' (change in semi-finished stock, Block D item 5).');
+for(const i of [1,2,3,5,7,8,9]){const w=num(g('E',i,'Wages (Rs)')),d=num(g('E',i,'Man-days paid'));if(!!w!==!!d&&i!=9)flag('e'+i,'Block E item '+i+': '+(w?'wages without man-days paid':'man-days paid without wages')+'.')}
+for(const i of [...span(1,10),12])if(num(g('C',i,'Net closing'))<0)flag('c'+i,'Block C item '+i+': net closing value is negative.');
+for(const[k,a]of Object.entries(V._sub||{})){const on=a.filter(x=>x.on),e=D.E.find(e=>e[0]==k);if(e&&on.length&&big(V[k])!==big(exact(on.map(x=>x.v))))flag('s'+k,bname(e[1])+' '+e[2]+' / '+e[3]+': box differs from its entries.')}
+if(QUEUE.length)flag('queue',QUEUE.length+' scanned figures are still unverified.');
+return{profit,output,input,gva,missing,list}}
+function checks(){if(!unit())return say('Enter Unit ID first');$('ck')?.remove();
+const ck=el('div',{id:'ck'},document.body),bar=el('div',{className:'rvbar'},ck);bar.style.top='0';el('button',{textContent:'Close',onclick:()=>ck.remove()},bar);
+const a=analyse(),money=n=>'₹'+inr(dec(n));V._note=V._note||{};
+el('h2',{textContent:'Profit and loss comparison'},ck);el('div',{textContent:'Profit or loss before tax as per the unit’s P&L (₹, use minus for a loss)'+(V._plsrc?' · read from: '+V._plsrc:'')},ck);
+const pl=el('input',{inputMode:'text',value:V._pl||''},ck),res=el('div',{className:'f'},ck);res.style.whiteSpace='pre-line';
+const compare=()=>{const p=big(pl.value);let t='Output: '+money(a.output)+'\nInput: '+money(a.input)+'\nGross value added: '+money(a.gva)+'\nProfit as per ASI entries: '+money(a.profit);
+if(a.missing.length)t+='\nCANNOT COMPARE YET: not filled: '+a.missing.join(', ');else if(p===null)t+='\nEnter the P&L figure to compare.';
+else{const d=a.profit-p,ok=(d<0n?-d:d)<=1000000000n;t+='\n'+(ok?'MATCH':'MISMATCH')+': difference '+money(d)+(ok?'':'\nASI profit can differ from accounting profit. Check for items left out or entered twice.')}res.textContent=t};
+pl.onchange=()=>{V._pl=pl.value.trim();V._plsrc='';saveChecks();compare()};compare();
+const remark=(box,id,ph)=>{const t=el('textarea',{rows:2,placeholder:ph,value:V._note[id]?.r||''},box);t.onchange=()=>{V._note[id]={...V._note[id],r:t.value.trim()};saveChecks()}};
+el('h2',{textContent:'Inconsistencies found ('+a.list.length+')'},ck);if(!a.list.length)el('div',{textContent:'None found by these checks in the data entered so far.'},ck);
+for(const f of a.list){const d=el('div',{className:'f',textContent:f.text},ck);remark(d,f.id,'Unit’s reason / observer’s remark');const t=d.lastChild;t.addEventListener('change',()=>{V._note[f.id].t=f.text;saveChecks()})}
+el('h2',{textContent:'Doubtful entries marked by observer'},ck);
+for(const[id,n]of Object.entries(V._note))if(id.startsWith('m_')&&n){const d=el('div',{className:'f',textContent:n.t},ck);remark(d,id,'Remark');el('button',{textContent:'Remove',onclick:()=>{delete V._note[id];saveChecks();checks()}},d)}
+const sel=el('select',{},ck);el('option',{value:'',textContent:'Choose a filled entry to mark…'},sel);
+for(const e of D.E)if(String(V[e[0]]??'').trim())el('option',{value:e[0],textContent:bname(e[1])+' · '+e[2]+' / '+e[3]+': '+V[e[0]]},sel);
+const why=el('textarea',{rows:2,placeholder:'Why is it doubtful? What did the unit say?'},ck);
+el('button',{textContent:'Mark as doubtful',onclick:()=>{if(!sel.value||!why.value.trim())return;V._note['m_'+sel.value]={t:sel.selectedOptions[0].textContent,r:why.value.trim()};saveChecks();checks()}},ck)}
+el('button',{textContent:'Checks and doubtful entries',onclick:checks},$('t'));
 </script>
