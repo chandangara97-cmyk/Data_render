@@ -230,7 +230,7 @@ function suggest(label){const l=[...new Set(words(label))];if(!l.length)return n
 const c=BOXES().map(e=>{const it=ITEMS[e[0].replace(/_[^_]+$/,'')]||{};return{k:e[0],name:words(e[2]),all:new Set(words(e[2]+' '+JSON.stringify([it.itemRules,it.sourceRule])+' '+D.G[e[5]]))}});
 const df=w=>c.filter(x=>x.all.has(w)).length;
 const r=c.map(x=>{const hit=l.filter(w=>x.all.has(w));return{k:x.k,hit,n:hit.reduce((t,w)=>t+(x.name.includes(w)?3:1)/df(w),0)}}).sort((a,b)=>b.n-a.n);
-return r[0]&&r[0].n>=.5&&r[0].n>=1.5*(r[1]?.n||0)?r[0]:null}
+return r[0]&&fits(r[0].k,label)&&r[0].n>=.5&&r[0].n>=1.5*(r[1]?.n||0)?r[0]:null}
 function boxOf(id){const b=BOXES().filter(e=>e[0].startsWith(id+'_'));return b.length==1?b[0][0]:null}
 function excluded(label){return NON.find(r=>{try{return new RegExp(r.match,'i').test(label)}catch(e){return false}})}
 function byRules(label){const ids=Object.keys(ITEMS),one=a=>a.length==1?boxOf(a[0]):null;
@@ -238,7 +238,18 @@ const codes=label.match(/\b\d{6,8}\b/g)||[];
 let k=one(ids.filter(id=>codes.some(c=>String(ITEMS[id].sourceRule||'').includes(c))));if(k)return k;
 const p=label.toLowerCase().replace(/\b\d{6,8}\b/g,'').trim();if(words(p).length<2)return null;
 return one(ids.filter(id=>boxOf(id)&&JSON.stringify(ITEMS[id].itemRules||'').toLowerCase().includes(p)))}
-function match(label){const l=words(label);if(!l.length)return null;const memo=JSON.parse(ls.get('asi:map')||'{}')[label];if(memo)return memo;
+// A line can't go to an unrelated block, whatever a rule or remembered choice says
+function fits(k,label){const e=D.E.find(e=>e[0]==k);if(!e)return false;
+if(/borrowing|share capital|reserves?\b|surplus|payable|deferred tax|\bloans?\b/i.test(label)&&!/interest|expense|written/i.test(label))return e[1]=='D';
+if(e[1]=='E')return /wage|salar|staff|employee|worker|labou?r|bonus|provident|\bp\.?f\b|\besic?\b|gratuity|welfare|remuneration|stipend|leave/i.test(label);
+return true}
+// Drop the schedule / note number column so it is never read as an amount
+function noteless(rows){const c=rows.map(r=>r.split(' | '));let n=-1;
+for(const r of c.slice(0,3)){n=r.findIndex(x=>/^(sch(edule)?|notes?)\b\.?\s*(no\.?|number)?$/i.test(x.trim()));if(n>0)break}
+return c.map(r=>{if(n>0&&r.length>n)r.splice(n,1);else{const v=r.slice(1).filter(x=>x.trim());
+if(v.length>=3&&/^\d{1,2}$/.test(v[0])&&v.slice(1).every(x=>/[.,]\d|^-$/.test(x)))r.splice(r.indexOf(v[0],1),1)}return r.join(' | ')})}
+function match(label){const k=find(label);return k&&fits(k,label)?k:null}
+function find(label){const l=words(label);if(!l.length)return null;const memo=JSON.parse(ls.get('asi:map')||'{}')[label];if(memo)return memo;
 const r=byRules(label);if(r)return r;
 let hit=BOXES().filter(e=>{const w=words(e[2]);return w.length&&w.every(x=>l.includes(x))});
 if(!hit.length&&l.length>1){const p=label.toLowerCase().trim();hit=BOXES().filter(e=>String(D.G[e[5]]).toLowerCase().includes(p))}
@@ -254,16 +265,17 @@ if(prev!==undefined&&op&&D.E.find(e=>e[0]==k)[3]=='Closing')addSub(op[0],l,prev)
 function checkFile(blocks,file){OPEN=[];
 LAKH=/in\s+(lakh|lac|lnkh|inkh)/i.test(blocks.map(b=>(b.text||'')+(b.table_body||'')).join(' '));
 const cf=new Set(blocks.filter(b=>/cash\s*flow\s*statement/i.test((b.text||'')+(b.table_body||''))&&b.page_idx>=0).map(b=>b.page_idx));
-blocks=blocks.filter(b=>!cf.has(b.page_idx));PEND=[];const tables=blocks.filter(b=>b.table_body).map(b=>({p:b.page_idx+1,r:cells(b.table_body)}));
+blocks=blocks.filter(b=>!cf.has(b.page_idx));PEND=[];const tables=blocks.filter(b=>b.table_body).map(b=>({p:b.page_idx+1,r:noteless(cells(b.table_body))}));
 const fa=assetFill(tables.map(t=>t.r));let done=0,review=0;
 if(fa)for(const t of tables)for(const line of t.r){const c=line.split(' | ');if(c.length!=8||/^total/i.test(c[0]))continue;
 const h=Object.keys(fa.sum).find(h=>fa.sum[h].from.includes(c[0]));if(!h)continue;const n=c.slice(2).map(x=>amt(x)||0);
 for(const[col,v]of[['add',n[1]+n[2]],['dep',n[4]]])if(v&&addSub('C_'+h+'_'+col,c[0]+' (page '+t.p+')',v))done++}
 for(const t of tables)for(const line of t.r){const c=line.split(' | ');if(c.length==8)continue;
-const at=/^\d{6,8}$/.test(c[0])?2:1,label=c.slice(0,at).join(' '),nums=c.slice(at).filter(x=>x&&!isNaN(amt(x))).map(amt);
-if(!/[a-z]/i.test(label)||/^(total|opening balance|balance as)/i.test(label))continue;
+const at=/^\d{6,8}$/.test(c[0])?2:1,label=c.slice(0,at).join(' '),nums=c.slice(at).map(x=>x.trim()=='-'?0:amt(x)).filter(x=>!isNaN(x));
+if(!/[a-z]/i.test(label)||/^(total|opening balance|balance as|particulars)/i.test(label))continue;
 if(label.length>60||!nums.length){if(/\d,\d{3}/.test(line))review++;continue}
 const x={l:label+' (page '+t.p+')',label,cur:nums[0],prev:nums[1]},rule=excluded(label),k=rule?null:match(label);
+if(!x.cur&&!x.prev)continue;
 if(rule){SKIPPED.push(x.l+': '+rule.name);continue}
 if(k){put(k,x.l,x.cur,x.prev);done++}else OPEN.push(x)}
 QUEUE.push(...PEND,...OPEN.map(x=>({k:'',l:x.l,v:x.cur,f:CUR,label:x.label,hint:suggest(x.label)})));PEND=null;OPEN=[];draw();tray();
