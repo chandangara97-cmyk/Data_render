@@ -1,67 +1,76 @@
-# TrueScan
+# TrueScan — MinerU-powered financial document scanner
 
-Converts PDF or image statements to Excel (and a text PDF) and shows the results on a web page.
+TrueScan sends each PDF as a **single document** to MinerU 4.x. It does not split a PDF into separate page uploads. This preserves source page indices, reduces repeated model startup, and gives MinerU the opportunity to recognize tables that continue across pages.
 
-**All PDF pages and images are scanned by [MinerU](https://github.com/opendatalab/MinerU), and by nothing else.**
-There is no fallback reader, so every result is marked "needs review".
+## What was improved
 
-## MinerU server
-On a machine with enough memory (a GPU is best):
+- MinerU 4.x SDK integration (`parse` + `RenderFormat.CONTENT_LIST`).
+- Standard tier by default, with `MINERU_TIER=basic` available for lower-resource machines.
+- Hybrid OCR mode (`MINERU_OCR_MODE=auto`) by default. Set `ocr` to force OCR on every page or `txt` to use text-layer extraction only.
+- Full-document parsing in one MinerU call rather than starting the parser separately for each page.
+- Better image normalization, EXIF rotation handling, multi-frame TIFF support, and optional password-unlocking for PDFs when called through Python.
+- Server binds to `0.0.0.0` and uses the platform `PORT`, so it can run behind a hosting proxy.
+- Upload size limit and host checks.
+- Installation scripts and a diagnostic scanner test.
 
-    pip install "mineru[torch]"
-    mineru-api --host 0.0.0.0 --port 8000 --api-key CHOOSE_A_KEY
+## Install locally (recommended first)
 
-In TrueScan set `MINERU_API_URL` to that address and `MINERU_API_KEY` to the key. Use HTTPS over the
-internet, because your documents are sent to it.
+Use a Linux or Windows computer/server with Python 3.12. MinerU 4.x supports Python 3.11–3.14; 3.12 is the recommended starting point.
 
-## Run on your computer
-    pip install -r requirements.txt
-    python truescan.py
+### Linux
 
-Set `MINERU_API_URL` first (or install `mineru[torch]` here to scan on this computer).
+```bash
+chmod +x install_mineru.sh
+./install_mineru.sh
+source .venv/bin/activate
+python portal_server.py
+```
 
-## Run online (Render, Docker)
-1. Create a Web Service from this repository and choose Docker.
-2. Deploy and open the service address.
-3. Put the service behind HTTPS. Do not expose the application over plain HTTP.
+### Windows PowerShell
 
-There is no sign-in: anyone who has the address can use the service. Each browser has a
-private workspace, deleted after an hour without use or on restart. Uploaded financial
-documents are processed by MinerU; if a remote MinerU API is configured, documents are
-sent to that service.
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\install_mineru.ps1
+.\.venv\Scripts\Activate.ps1
+python portal_server.py
+```
 
-## Unit data page
-Open `/unit`, choose the kind of data and a file.
+Open `http://127.0.0.1:8765`.
 
-| Data | Script |
-|---|---|
-| Balance sheet, P&L | `fetch_balance_sheet.py` (uses `fetch_entries.py`) |
-| Salary, attendance | `fetch_salary.py` |
-| Man-day return | `fetch_manday.py` |
-| Fixed assets | `fetch_fixed_assets.py` |
-| Other | `fetch_other.py` |
+The first model download is substantial (MinerU documentation estimates roughly 2–3 GB for model weights) and may take time. Keep the machine connected to the internet until model downloads and verification finish.
 
-Each script also runs alone: `python fetch_salary.py file.xlsx`.
+### Verify installation and scan
 
-## Instructions understood
-`balance sheet`, `profit and loss`, `without schedules`, `financial only`
+```bash
+python check_mineru.py path/to/a/sample.pdf
+python -m unittest -v test_scanner_adapter.py
+```
 
-**Do not commit client documents to this repository.**
+## Configuration
 
+| Environment variable | Default | Purpose |
+|---|---|---|
+| `MINERU_TIER` | `standard` | `basic`, `standard`, or `advanced` |
+| `MINERU_OCR_MODE` | `auto` | `auto`, `ocr`, or `txt` |
+| `PORT` | `8765` | Hosting platform port |
+| `HOST` | `0.0.0.0` | Server bind address |
+| `MAX_UPLOAD_MB` | `100` | Maximum upload size |
+| `APP_HOSTS` | local hosts | Comma-separated extra allowed hostnames |
 
-## ASI item recognition updates
+For a lower-memory CPU machine, try `MINERU_TIER=basic`. Standard is the preferred quality setting for complex financial layouts when the machine has enough RAM/CPU. Advanced uses more inference compute and should be enabled only after benchmarking.
 
-The portal now identifies the current-year amount column from table headings (for example
-`31.03.2026`, `2025-26`, or `Current year`) rather than assuming the first numeric cell
-is the current-year amount. The detected column is carried forward to continuation pages
-within the same uploaded file. When no heading can be identified, the portal falls back
-to the first numeric cell after the item-description cell and keeps the confirmation review.
+## Hosting / Render
 
-Confirmed item-name corrections are stored in the shared Firebase Realtime Database at:
+The web server is compatible with a platform-provided `PORT`, but **that does not mean a small web-hosting instance can run MinerU models**. Standard parsing needs substantial memory/CPU and the model files must be present on disk. On a constrained host, run MinerU on a dedicated machine or GPU/CPU server and place the application behind an authenticated HTTPS reverse proxy. Do not expose an unauthenticated scanner containing financial documents to the public internet.
 
-    /asi_2025_26/itemAliases/{normalised_item_name}
+Set `APP_HOSTS` to the exact public hostname if your hosting platform does not set `RENDER_EXTERNAL_HOSTNAME`. Keep the scanner private; the app currently has no user login.
 
-The browser loads this dictionary before scanning and uses it to match equivalent labels
-in later files and other browsers. Firebase Realtime Database rules must permit reads and
-writes to this path for the intended users. If writes are denied, the confirmation still
-works for the current session, but the alias will not be shared.
+## Data handling
+
+Local mode processes uploaded files on the machine running this app. Do not configure a remote parsing service unless the office has approved sending the documents to that service. Avoid committing financial PDFs, model files, credentials, or Firebase secrets to the repository.
+
+## Important limits
+
+- OCR and table recognition are probabilistic. Always review extracted financial figures against the original pages.
+- A multi-page table may still require manual checking, especially when headings repeat or rows continue without labels.
+- This scanner produces structured text/table blocks. The ASI portal's item matching, current-year column selection, and note-total reconciliation are separate downstream checks; successful OCR does not prove an item was mapped correctly.
