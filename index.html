@@ -732,6 +732,51 @@ nav::-webkit-scrollbar-thumb,#h::-webkit-scrollbar-thumb,#rvb::-webkit-scrollbar
   color:#e2eaf4;
 }
 
+
+/* Entry status: Received / Verified */
+.st-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
+.st-bar button,.st-chip{
+  font:600 11px "DM Sans",system-ui,sans-serif;
+  padding:5px 10px;border-radius:20px;border:1px solid var(--line);
+  background:#fff;color:var(--ink);cursor:pointer;transition:all .15s;
+}
+.st-bar button:hover{border-color:var(--blue);background:var(--blue-soft)}
+.st-bar button.on-recv,.st-chip.recv{
+  background:#dbeafe;border-color:#3b82f6;color:#1e40af;
+}
+.st-bar button.on-ver,.st-chip.ver{
+  background:#d1fae5;border-color:#059669;color:#065f46;
+}
+.item-st{display:flex;gap:5px;align-items:center;flex-shrink:0}
+.item-st button{
+  font:600 10px "DM Sans",system-ui,sans-serif;
+  padding:3px 8px;border-radius:14px;border:1px solid var(--line);
+  background:#fff;color:var(--muted);cursor:pointer;white-space:nowrap;
+}
+.item-st button.on-recv{background:#dbeafe;border-color:#3b82f6;color:#1e40af}
+.item-st button.on-ver{background:#d1fae5;border-color:#059669;color:#065f46}
+.field-st{display:flex;gap:4px;margin-top:2px}
+.field-st button{
+  font:600 9px "DM Sans",system-ui,sans-serif;
+  padding:2px 6px;border-radius:10px;border:1px solid var(--line-soft);
+  background:transparent;color:var(--muted);cursor:pointer;
+}
+.field-st button.on-recv{background:#dbeafe;border-color:#93c5fd;color:#1e40af}
+.field-st button.on-ver{background:#d1fae5;border-color:#6ee7b7;color:#065f46}
+.field-card.st-recv{border-left:3px solid #3b82f6}
+.field-card.st-ver{border-left:3px solid #059669}
+.item-card.st-recv-all .item-head{box-shadow:inset 0 -2px 0 #3b82f6}
+.item-card.st-ver-all .item-head{box-shadow:inset 0 -2px 0 #059669}
+[data-theme="dark"] .st-bar button,[data-theme="dark"] .item-st button,[data-theme="dark"] .field-st button{
+  background:var(--card);border-color:var(--line);color:var(--ink-soft);
+}
+[data-theme="dark"] .st-bar button.on-recv,[data-theme="dark"] .item-st button.on-recv,[data-theme="dark"] .field-st button.on-recv{
+  background:#1e3a5f;border-color:#3b82f6;color:#93c5fd;
+}
+[data-theme="dark"] .st-bar button.on-ver,[data-theme="dark"] .item-st button.on-ver,[data-theme="dark"] .field-st button.on-ver{
+  background:#0d2e24;border-color:#34d399;color:#6ee7b7;
+}
+
 </style><script>
 (function(){try{var t=localStorage.getItem('asi:theme');if(!t)t=(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.setAttribute('data-theme',t)}catch(e){}})();
 </script><header><b>ASI 2025-26 <span class="sub">Annual Survey of Industries · Schedule entry</span></b> <input id="u" placeholder="Unit ID (DSL/PSL)" size="14"> <span id="s"></span> <button type="button" id="themeBtn" title="Toggle dark mode" aria-label="Toggle dark mode">🌙</button><div id="pg" hidden><progress id="pb" max="100" style="width:100%;height:14px"></progress><div id="pt"></div></div><div id="t"><input id="q" type="search" placeholder="Search item" size="12">
@@ -770,7 +815,32 @@ $=i=>document.getElementById(i),ls={get(k){try{return localStorage.getItem(k)}ca
 
 const BS={},CALC={};
 const src=k=>CALC[k]?"Calculated":k[0]=="A"?"Office":k in BS?"Balance sheet":"From you";
+
 let V={},B=D.E[0][1];
+function getSt(k){return(V._st&&V._st[k])||''}
+function setSt(k,s){
+  V._st=V._st||{};
+  if(!s)delete V._st[k];else V._st[k]=s;
+  ls.set('asi:'+unit(),JSON.stringify(V));
+  if(unit())api('/_st',{method:'PUT',body:JSON.stringify(V._st||{})}).catch(()=>{});
+}
+function setStMany(keys,s){
+  V._st=V._st||{};
+  for(const k of keys){if(!s)delete V._st[k];else V._st[k]=s}
+  ls.set('asi:'+unit(),JSON.stringify(V));
+  if(unit())api('/_st',{method:'PUT',body:JSON.stringify(V._st||{})}).catch(()=>{});
+}
+function itemKeys(entries){return entries.map(e=>e[0])}
+function itemStatus(entries){
+  const sts=entries.map(e=>getSt(e[0])).filter(Boolean);
+  if(!sts.length)return'';
+  if(sts.every(s=>s==='verify'))return'verify';
+  if(sts.every(s=>s==='review'))return'review';
+  if(sts.some(s=>s==='verify'))return'mixed-verify';
+  if(sts.some(s=>s==='review'))return'mixed-review';
+  return'';
+}
+
 const unit=()=>$('u').value.trim().replace(/[.#$\[\]\/]/g,'-'),say=t=>$('s').textContent=t;
 function el(t,o,p){const e=Object.assign(document.createElement(t),o);if(p)p.append(e);return e}
 const HEADS={A:'Identification particulars',B:'Particulars of the factory',C:'Land and fixed assets',D:'Working capital and loans',E:'Employment and labour cost',F:'Other expenses',G:'Other output and receipts',H:'Indigenous input items consumed',I:'Imported input items consumed',J:'Products and by-products',K:'Digital and ICT adoption',L:'Energy conservation',P2:'ASI Schedule, Part II'};
@@ -787,6 +857,16 @@ for(const e of all){if(!groups.has(e[2]))groups.set(e[2],[]);groups.get(e[2]).pu
 const full=D.E.filter(e=>e[1]==B),n=full.filter(e=>String(V[e[0]]??'').trim()!=='').length,ban=el('div',{className:'block-head'},m);
 el('small',{textContent:bname(B)},ban);el('h2',{textContent:HEADS[B]},ban);
 el('progress',{max:full.length,value:n},ban);el('span',{textContent:n+' of '+full.length+' entries filled'},ban);
+const filledKeys=full.map(e=>e[0]).filter(k=>String(V[k]??'').trim()!=='');
+const nRecv=filledKeys.filter(k=>getSt(k)==='review').length,nVer=filledKeys.filter(k=>getSt(k)==='verify').length;
+const stbar=el('div',{className:'st-bar'},ban);
+el('span',{textContent:'Status: '+nRecv+' to review · '+nVer+' verified',style:'font-size:12px;color:var(--muted);margin-right:6px'},stbar);
+const bRecv=el('button',{type:'button',textContent:'✓ Review all (1 click)',title:'Mark every filled entry in this block for Review'},stbar);
+const bVer=el('button',{type:'button',textContent:'✓ Verify all (1 click)',title:'Mark every filled entry in this block as Verified'},stbar);
+const bClr=el('button',{type:'button',textContent:'Clear status',title:'Clear Review/Verify status for this block'},stbar);
+bRecv.onclick=()=>{if(!unit())return say('Enter Unit ID first');setStMany(filledKeys,'review');draw();say('Block marked for Review')};
+bVer.onclick=()=>{if(!unit())return say('Enter Unit ID first');setStMany(filledKeys,'verify');draw();say('Block marked Verified')};
+bClr.onclick=()=>{if(!unit())return say('Enter Unit ID first');setStMany(full.map(e=>e[0]),'');draw();say('Block status cleared')};
 const wrap=el('div',{className:'item-list'},m);
 let shown=0,complete=0;
 for(const [item,entries] of groups){
@@ -800,6 +880,15 @@ for(const [item,entries] of groups){
  const t=el('div',{className:'item-title'},head),num=item.match(/^(\w+)\.\s*(.*)$/);
 if(num){el('span',{className:'item-no',textContent:(B=='P2'?'II':B)+'.'+num[1]},t);t.append(num[2])}else t.textContent=item;
  el('span',{className:'item-progress',textContent:(matches.length-pending.length)+' / '+matches.length+' filled'},head);
+ const ist=itemStatus(matches),stBox=el('div',{className:'item-st'},head);
+ const ir=el('button',{type:'button',textContent:'Review',className:ist==='review'||ist==='mixed-review'?'on-recv':''},stBox);
+ const iv=el('button',{type:'button',textContent:'Verify',className:ist==='verify'||ist==='mixed-verify'?'on-ver':''},stBox);
+ if(ist==='review')card.classList.add('st-recv-all');
+ if(ist==='verify')card.classList.add('st-ver-all');
+ ir.onclick=ev=>{ev.preventDefault();ev.stopPropagation();if(!unit())return say('Enter Unit ID first');
+  const keys=itemKeys(matches),next=ist==='review'?'':'review';setStMany(keys,next);draw()};
+ iv.onclick=ev=>{ev.preventDefault();ev.stopPropagation();if(!unit())return say('Enter Unit ID first');
+  const keys=itemKeys(matches),next=ist==='verify'?'':'verify';setStMany(keys,next);draw()};
  const fields=el('div',{className:'field-grid'},card);
  for(const e of matches){
   const [k,block,label,col,help,gi]=e,filled=String(V[k]??'').trim()!=='';
@@ -810,6 +899,13 @@ if(num){el('span',{className:'item-no',textContent:(B=='P2'?'II':B)+'.'+num[1]},
   i.dataset.k=k;
   if(CALC[k])el('span',{className:'calc-tag',textContent:'Calculated'},line);
   el('small',{className:'field-source',textContent:src(k)},cell);
+  const fst=getSt(k),fs=el('div',{className:'field-st'},cell);
+  if(fst==='review')cell.classList.add('st-recv');
+  if(fst==='verify')cell.classList.add('st-ver');
+  const fr=el('button',{type:'button',textContent:'Review',className:fst==='review'?'on-recv':''},fs);
+  const fv=el('button',{type:'button',textContent:'Verify',className:fst==='verify'?'on-ver':''},fs);
+  fr.onclick=ev=>{ev.preventDefault();ev.stopPropagation();if(!unit())return say('Enter Unit ID first');setSt(k,fst==='review'?'':'review');draw()};
+  fv.onclick=ev=>{ev.preventDefault();ev.stopPropagation();if(!unit())return say('Enter Unit ID first');setSt(k,fst==='verify'?'':'verify');draw()};
   i.onfocus=()=>{$('h').textContent=item+'  ›  '+col+'\n'+help+'\n\n'+D.G[gi];$('h').scrollTop=0};
   i.onchange=()=>save(k,i.value);
   i.onkeydown=ev=>{if(ev.key!=='Enter')return;ev.preventDefault();const inputs=[...wrap.querySelectorAll('input')],idx=inputs.indexOf(i);let next;
@@ -855,7 +951,7 @@ const v=String(Math.round(t.reduce((a,[g,r])=>a+g*(Number(String(V[r]||0).replac
 async function save(k,v){V[k]=v;const ch={...recalc(),[k]:v};totals();document.querySelectorAll('#g input').forEach(i=>{if(i.dataset.k in CALC)i.value=V[i.dataset.k]||''});ls.set('asi:'+unit(),JSON.stringify(V));try{await api('',{method:'PATCH',body:JSON.stringify(ch)});say('Saved to Firebase')}catch(e){say('Not saved to Firebase ('+e.message+'), kept on device')}}
 function local(){try{V=JSON.parse(ls.get('asi:'+unit()))||{}}catch(e){V={}}say('');draw()}
 $('u').onchange=async()=>{local();const id=unit();if(!id)return;
-try{const remote=await api('')||{};if(id!==unit())return;Object.assign(V,remote);draw();say('Connected')}catch(e){say('Firebase not reachable ('+e.message+'), saving on this device')}};
+try{const remote=await api('')||{};if(id!==unit())return;Object.assign(V,remote);if(remote._st)V._st=remote._st;draw();say('Connected')}catch(e){say('Firebase not reachable ('+e.message+'), saving on this device')}};
 draw();
 const RULE={"C_1": "Fixed asset register (FAR) rows: Land", "C_10": "Fixed asset register (FAR) rows: Furniture, Office, Canteen", "C_3": "Fixed asset register (FAR) rows: Buildings", "C_4": "Fixed asset register (FAR) rows: Plant & Machinery, Electrical, Lab", "C_5": "Fixed asset register (FAR) rows: Vehicles", "C_7": "Fixed asset register (FAR) rows: Computers", "D_1": "Trial balance groups 135100, 135500", "D_10": "Trial balance group name: other current asset", "D_12": "Trial balance group 201100", "D_13": "Trial balance group name: cash credit, overdraft, short-term loan", "D_14": "Trial balance group name: other current liabilities, provision", "D_17": "Trial balance group name: loan, borrowing, debenture", "D_2": "Trial balance account 23050011", "D_3": "Trial balance group 135600", "D_5": "Trial balance group 135200", "D_6": "Trial balance groups 135300, 135400", "D_8": "Trial balance group 110101", "D_9": "Trial balance group 120121"};let LINES=[];
 const cells=h=>[...new DOMParser().parseFromString(h,'text/html').querySelectorAll('tr')].map(r=>[...r.cells].map(c=>c.textContent.trim()).join(' | '));
