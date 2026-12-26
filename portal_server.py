@@ -109,6 +109,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(202 if STATE['busy'] and STATE.get('job') == job else 404, b'{}')
         if self.path == '/':
             return self.send(200, PAGE.read_bytes(), 'text/html')
+        if self.path == '/live':
+            return self.send(200, PAGE.with_name('asi_live.html').read_bytes(), 'text/html')
         return self.send(404, b'{}')
 
     def do_POST(self):
