@@ -80,9 +80,25 @@ nav button.on{background:#e8effb;border-color:#1f4e96;color:#14233b;box-shadow:i
 .rvpg{border-bottom:4px solid #14233b;overflow-x:auto}
 .rvline{display:flex;flex-direction:column;gap:4px;border-top:1px solid #ccd5e3;padding-top:8px}
 .rvline input[type=checkbox]{width:auto}
+#up{position:fixed;inset:0;z-index:99;display:flex;align-items:center;justify-content:center;padding:20px;background:#0f2447cc}
+#up[hidden]{display:none}
+#upb>*{flex:0 0 auto}
+#upb{width:100%;max-width:440px;max-height:90vh;overflow:auto;background:#fff;color:#14233b;border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:12px;text-align:center;white-space:pre-line}
+#upb progress{width:100%}
+#upb .rvbar{white-space:normal;bottom:-20px}
 .rvl{font-size:16px;font-weight:700}#rvb input{font-size:22px;font-weight:700}
 .rvbar{display:flex;gap:8px;position:sticky;bottom:-12px;background:#fff;padding:6px 0}.rvbar button{flex:1;padding:12px}.rvbar .ok{flex:2;background:#1f7a4d;color:#fff;border-color:#1f7a4d}
 @media(orientation:landscape){#rv{flex-direction:row}#rvp,#rvb{height:100%;width:50%}#rvb{border-radius:0;border-top:0;border-left:5px solid #e8a33d}}
+header{text-align:center}
+#side{position:fixed;top:0;bottom:0;right:0;width:min(300px,85vw);z-index:50;transform:translateX(100%);visibility:hidden;transition:transform .2s,visibility .2s;background:#fff;color:#14233b;border-left:3px solid #e8a33d;box-shadow:-4px 0 16px #0f244733}
+#side.open{transform:none;visibility:visible}
+#sidein{height:100%;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px;box-sizing:border-box}
+#side #t{flex-direction:column;align-items:stretch;margin:0;gap:10px}
+#side #u,#side #q,#side select{width:100%;box-sizing:border-box}
+#side #bf{display:block;max-width:100%}
+#arrow{position:fixed;right:0;top:50%;z-index:51;width:32px;height:64px;padding:0;font-size:22px;border:0;border-radius:10px 0 0 10px;background:#1f4e96;color:#fff}
+#side.open+#arrow{right:min(300px,85vw)}
+@media(prefers-reduced-motion:reduce){#side{transition:none}}
 </style><header><b>ASI 2025-26 <span class="sub">Annual Survey of Industries · Schedule entry</span></b> <input id="u" placeholder="Unit ID (DSL/PSL)" size="14"> <span id="s"></span><div id="pg" hidden><progress id="pb" max="100" style="width:100%;height:14px"></progress><div id="pt"></div></div><div id="t"><input id="q" type="search" placeholder="Search item" size="12">
 <label><input id="pe" type="checkbox"> Pending only</label><button id="nx">Next empty</button>
 <select id="dir"><option value="d">Enter moves down</option><option value="r">Enter moves right</option></select><label>Load balance sheet <input id="bf" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.bmp,.webp,.json,.md,.txt,.csv"></label><button id="x">Download CSV</button> <button id="dj" disabled>Download scan JSON</button></div></header><div id="w"><nav id="n" style="display:flex"></nav>
@@ -201,7 +217,20 @@ const BOXES=()=>D.E.filter(e=>/^(Rs|Value \(Rs\)|Closing|Wages \(Rs\))$/.test(e[
 let ITEMS={},NON=[],SCANS=[],SKIPPED=[];
 const DB='https://asi-25-26-default-rtdb.asia-southeast1.firebasedatabase.app/asi_2025_26/';
 const getDB=async p=>{const r=await fetch(DB+p+'.json');if(!r.ok)throw Error(r.status);return await r.json()||{}};
-const RULES=Promise.all([getDB('items'),getDB('nonItemRules')]).then(([i,n])=>{ITEMS=i;NON=Object.values(n).sort((a,b)=>a.order-b.order)}).catch(()=>say('Instructions not loaded from Firebase, using built-in matching'));
+// Instruction rules: always show whether they loaded
+let INS='Instructions: loading from Firebase…',RULES;
+function insShow(){const d=document.getElementById('ins');if(d){d.textContent=INS;d.style.color=/NOT/.test(INS)?'#b3261e':'#1f7a4d'}}
+function loadRules(){INS='Instructions: loading from Firebase…';insShow();
+return RULES=Promise.all([getDB('items'),getDB('nonItemRules')]).then(([i,n])=>{ITEMS=i;NON=Object.values(n).filter(Boolean).sort((a,b)=>a.order-b.order);
+const c=Object.values(i).filter(Boolean).length;if(!c)throw Error('the items list is empty');
+INS='Instructions loaded: '+c+' items, '+NON.length+' leave-out rules'+(NON.length?'':' (NOT loaded: leave-out rules are empty)')}).catch(e=>{INS='Instructions NOT loaded ('+e.message+'). Only built-in matching is working.'}).then(insShow)}
+loadRules();
+// Closest item for a differently named line. Only a suggestion, never added without confirmation
+function suggest(label){const l=[...new Set(words(label))];if(!l.length)return null;
+const c=BOXES().map(e=>{const it=ITEMS[e[0].replace(/_[^_]+$/,'')]||{};return{k:e[0],name:words(e[2]),all:new Set(words(e[2]+' '+JSON.stringify([it.itemRules,it.sourceRule])+' '+D.G[e[5]]))}});
+const df=w=>c.filter(x=>x.all.has(w)).length;
+const r=c.map(x=>{const hit=l.filter(w=>x.all.has(w));return{k:x.k,hit,n:hit.reduce((t,w)=>t+(x.name.includes(w)?3:1)/df(w),0)}}).sort((a,b)=>b.n-a.n);
+return r[0]&&r[0].n>=.5&&r[0].n>=1.5*(r[1]?.n||0)?r[0]:null}
 function boxOf(id){const b=BOXES().filter(e=>e[0].startsWith(id+'_'));return b.length==1?b[0][0]:null}
 function excluded(label){return NON.find(r=>{try{return new RegExp(r.match,'i').test(label)}catch(e){return false}})}
 function byRules(label){const ids=Object.keys(ITEMS),one=a=>a.length==1?boxOf(a[0]):null;
@@ -237,7 +266,7 @@ if(label.length>60||!nums.length){if(/\d,\d{3}/.test(line))review++;continue}
 const x={l:label+' (page '+t.p+')',label,cur:nums[0],prev:nums[1]},rule=excluded(label),k=rule?null:match(label);
 if(rule){SKIPPED.push(x.l+': '+rule.name);continue}
 if(k){put(k,x.l,x.cur,x.prev);done++}else OPEN.push(x)}
-QUEUE.push(...PEND,...OPEN.map(x=>({k:'',l:x.l,v:x.cur,f:CUR})));PEND=null;OPEN=[];draw();tray();
+QUEUE.push(...PEND,...OPEN.map(x=>({k:'',l:x.l,v:x.cur,f:CUR,label:x.label,hint:suggest(x.label)})));PEND=null;OPEN=[];draw();tray();
 return done+' entries placed under items, '+OPEN.length+' to assign, '+review+' merged rows to enter by hand, '+SKIPPED.length+' left out by the instruction rules.'+(fa?'':' Asset table not found or totals differ.')}
 function tray(){let t=$('tray');if(!t){t=document.createElement('details');t.id='tray';t.style.cssText='padding:8px 16px;max-height:40vh;overflow:auto';$('m').before(t)}
 t.textContent='';t.hidden=!OPEN.length&&!SKIPPED.length;el('summary',{textContent:OPEN.length+' to assign, '+SKIPPED.length+' left out (tap)'},t);
@@ -257,7 +286,22 @@ add('pf',$('pb'));add('pm',null).style.fontSize='20px';add('pl',null);
 const x=document.createElement('button');x.textContent='Hide';x.onclick=()=>g.classList.add('min');g.append(x);
 const c=document.createElement('style');c.textContent='#pg:not([hidden]){position:fixed;inset:0;z-index:99;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:#14322d;color:#fff}#pg progress{max-width:480px}#pg.min:not([hidden]){inset:auto 0 0 0;flex-direction:row;flex-wrap:wrap;gap:8px;padding:8px}#pg.min #ph,#pg.min button,#pg.min progress{display:none}';
 document.head.append(c);$('bf').addEventListener('change',()=>g.classList.remove('min'))})();
-async function onePage(body,name){const r=await fetch('/scan',{method:'POST',body,headers:{'X-Name':encodeURIComponent(name)}}).catch(()=>null);return scanResult(r)}
+// Centre pop-up: upload percentage, then the scanner's stage, then what was fetched
+let POP=null;
+function popup(){POP?.back.remove();const back=el('div',{id:'up'},document.body),box=el('div',{id:'upb'},back);back.setAttribute('role','dialog');
+POP={back,title:el('b',{},box),bar:el('progress',{max:100},box),text:el('div',{},box),acts:el('div',{className:'rvbar'},box)};
+el('button',{textContent:'Hide',onclick:()=>back.hidden=true},POP.acts)}
+function status(title,text,pct){if(!POP)return;POP.title.textContent=title;POP.text.textContent=text;if(pct==null)POP.bar.removeAttribute('value');else POP.bar.value=pct}
+function summary(title,text){if(!POP)return;status(title,text+'\n'+INS,100);POP.back.hidden=false;POP.acts.textContent='';
+const b=(t,f,c)=>el('button',{textContent:t,className:c||'',onclick:()=>{POP.back.remove();f&&f()}},POP.acts);
+if(QUEUE.length){b('Review',review,'ok');b('Verify many',many)}b('Close')}
+function send(body,name){return new Promise(done=>{const x=new XMLHttpRequest();x.open('POST','/scan');x.setRequestHeader('X-Name',encodeURIComponent(name));
+x.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded/e.total*100);status('Uploading '+name,p+'% sent',p)}};
+x.onload=()=>done(new Response(x.responseText,{status:x.status}));x.onerror=x.onabort=()=>done(null);x.send(body)})}
+async function onePage(body,name){status('Uploading '+name,'Starting');const r=await send(body,name);let live=true,timer;
+const poll=async()=>{try{const p=await(await fetch('/progress',{cache:'no-store'})).json();if(live&&p.busy)status('Scanning '+name,p.now+(p.total?' ('+p.total+' pages)':'')+'\n'+p.seconds+' seconds so far')}catch(e){}if(live)timer=setTimeout(poll,2000)};
+if(r&&r.ok){status('Scanning '+name,'Upload complete');poll()}
+try{return await scanResult(r)}finally{live=false;clearTimeout(timer)}}
 async function parts(f){
   // Keep the original PDF intact: MinerU parses the full document in one call,
   // preserving page indices and allowing cross-page table context.
@@ -265,7 +309,7 @@ async function parts(f){
 }
 $('bf').onchange=async()=>{if(!unit()){say('Enter the Unit ID first, then choose the file');$('bf').value='';return}
 const files=[...$('bf').files],id=unit();$('bf').disabled=true;await RULES;
-QUEUE=[];SKIPPED=[];SCANS=[];LINES=[];ADDED=0;MULT=null;$('dj').disabled=true;$('pg').hidden=true;let shown=false,lakh=false;const failed=[];
+popup();QUEUE=[];SKIPPED=[];SCANS=[];LINES=[];ADDED=0;MULT=null;$('dj').disabled=true;$('pg').hidden=true;let lakh=false;const failed=[];
 const add=(f,x,p)=>{if(/\d/.test(x))LINES.push({x:x.trim(),at:f.name+(p?', page '+p:'')})};
 try{for(const f of files){
 if(!/\.(pdf|jpe?g|png|tiff?|bmp|webp|json)$/i.test(f.name)){const t=await f.text();(t.match(/<table[\s\S]*?<\/table>/gi)||[]).forEach(h=>cells(h).forEach(x=>add(f,x)));t.replace(/<table[\s\S]*?<\/table>/gi,'').split('\n').forEach(x=>add(f,x));continue}
@@ -277,11 +321,12 @@ const j=JSON.parse(t);if(!Array.isArray(j))throw Error('not a content list');if(
 if(part.n)j.forEach(b=>b.page_idx=part.n-1);all.push(...j);
 CUR=f;checkFile(j,f.name);lakh=lakh||LAKH;LAKH=lakh;
 for(const b of j){const pn=b.page_idx>=0?b.page_idx+1:0;(b.table_body?cells(b.table_body):String(b.text||'').split('\n')).forEach(x=>add(f,x,pn))}
-badge();if(QUEUE.length&&!shown){shown=true;review()}}
+badge()}
 catch(e){failed.push((part.n?'page '+part.n:f.name)+' ('+e.message+')');if(id!==unit()||/server|scanner|Codespace/i.test(e.message))throw e}}
 if(all.length&&!isJson){SCANS.push({name:f.name.replace(/\.[^.]+$/,'')+'.json',text:JSON.stringify(all)});$('dj').disabled=false}}
-say('Scanning finished. '+QUEUE.length+' figures waiting.'+(failed.length?' Failed: '+failed.join('; '):''))}
-catch(e){PEND=null;say('Stopped: '+e.message)}
+say('Scanning finished. '+QUEUE.length+' figures waiting.'+(failed.length?' Failed: '+failed.join('; '):''));
+summary(failed.length?'Scan finished with problems':'Data fetched',QUEUE.length+' figures waiting for your check.\n'+SKIPPED.length+' left out by the instruction rules.'+(failed.length?'\nFailed: '+failed.join('; '):''))}
+catch(e){PEND=null;say('Stopped: '+e.message);summary('Scan stopped',e.message)}
 SCANNING='';$('bf').disabled=false;$('bf').value='';badge()};
 $('m').addEventListener('focusin',ev=>{const i=ev.target,k=i.dataset&&i.dataset.k;if(!k)return;const e=D.E.find(e=>e[0]==k),h=$('h'),help=h.textContent,got=(V._src||{})[k];h.textContent='';
 el('b',{textContent:'Pick from: '+(RULE[k.split('_').slice(0,2).join('_')]||'No source rule for this item. See the instruction below.')},h);
@@ -352,7 +397,8 @@ const key=group[0].k;if(key)jump(key);
 const title=el('b',{},pop),st=el('small',{textContent:SCANNING},pop);const t=setInterval(()=>{if(!st.isConnected)return clearInterval(t);st.textContent=SCANNING||'Scanning finished'},1000);
 const s=el('select',{},pop);el('option',{value:'',textContent:'Choose block and item…'},s);
 const list=BOXES();const own=D.E.find(e=>e[0]==key);if(own&&!list.includes(own))list.unshift(own);
-for(const e of list)el('option',{value:e[0],textContent:'Block '+e[1]+' · '+e[2]+' / '+e[3]},s);s.value=key;
+for(const e of list)el('option',{value:e[0],textContent:'Block '+e[1]+' · '+e[2]+' / '+e[3]},s);s.value=key||group[0].hint?.k||'';
+if(!key&&group[0].hint)el('small',{textContent:'Suggested from the instructions (matching words: '+group[0].hint.hit.join(', ')+'). Check before confirming.'},pop);
 const u=el('select',{},pop);el('option',{value:100000,textContent:'Sheet is in lakhs'},u);el('option',{value:1,textContent:'Sheet is in rupees'},u);u.value=MULT??(LAKH?100000:1);
 const rows=group.map(x=>{const d=el('div',{className:'rvline'},pop),lab=el('label',{},d),c=el('input',{type:'checkbox',checked:true},lab);lab.append(' '+x.l);
 el('small',{textContent:'Read from sheet: '+x.v+' · Value to enter (₹):'},d);const i=el('input',{type:'text',inputMode:'decimal'},d);
@@ -361,12 +407,12 @@ const now=el('small',{},pop),num=r=>Number(r.i.value.replace(/,/g,''));
 const sum=()=>{const on=rows.filter(r=>r.c.checked);now.textContent=on.length+' of '+rows.length+' lines ticked, total ₹'+Math.round(on.reduce((a,r)=>a+(num(r)||0),0)).toLocaleString('en-IN')+(s.value&&V[s.value]?'. Box now has '+V[s.value]+'.':'')};
 const fill=()=>{rows.forEach(r=>r.i.value=Math.round(r.x.v*u.value));sum()};
 const head=()=>{const e=D.E.find(e=>e[0]==s.value);title.textContent=e?bname(e[1])+': '+e[2]+' / '+e[3]:'Not placed yet: choose its block and item'};
-head();fill();u.onchange=()=>{MULT=+u.value;fill()};s.onchange=()=>{head();sum();jump(s.value)};rows.forEach(r=>{r.c.onchange=sum;r.i.oninput=sum});showPages(page,group);
+head();if(s.value&&!key){title.textContent='Suggestion, '+title.textContent;jump(s.value)}fill();u.onchange=()=>{MULT=+u.value;fill()};s.onchange=()=>{head();sum();jump(s.value)};rows.forEach(r=>{r.c.onchange=sum;r.i.oninput=sum});showPages(page,group);
 const bar=el('div',{className:'rvbar'},pop);
 el('button',{textContent:'✓ Confirm entry',className:'ok',onclick:()=>{const k=s.value,on=rows.filter(r=>r.c.checked);
 if(id!==unit())return close('Unit ID changed, review stopped');
 if(!k||!on.length||on.some(r=>!r.i.value.trim()||isNaN(num(r)))){now.textContent='Choose the item, tick at least one line and enter numbers';return}
-V._sub=V._sub||{};const a=(V._sub[k]||[]).filter(y=>!group.some(x=>x.l==y.l));for(const r of on)a.push({l:r.x.l,v:num(r),on:true});V._sub[k]=a;total(k);keep();ADDED+=on.length;next()}},bar);
+V._sub=V._sub||{};const a=(V._sub[k]||[]).filter(y=>!group.some(x=>x.l==y.l));for(const r of on)a.push({l:r.x.l,v:num(r),on:true});V._sub[k]=a;total(k);keep();ADDED+=on.length;if(!key&&group[0].label){const m=JSON.parse(ls.get('asi:map')||'{}');m[group[0].label]=k;ls.set('asi:map',JSON.stringify(m))}next()}},bar);
 el('button',{textContent:'Skip',onclick:next},bar);el('button',{textContent:'Close',onclick:()=>{QUEUE.unshift(...group);close('Review paused. Tap Review to continue')}},bar)};
 next()}
 $('q').oninput=$('pe').onchange=draw;
@@ -377,4 +423,20 @@ const t=[['Block','Item','Column','Value']].concat(D.E.map(e=>[e[1],e[2],e[3],V[
 el('a',{href:URL.createObjectURL(new Blob(['\ufeff'+t],{type:'text/csv'})),download:'ASI_'+(unit()||'unit')+'.csv'}).click()};
 new ResizeObserver(()=>document.body.style.setProperty('--t',document.querySelector('header').offsetHeight+'px')).observe(document.querySelector('header'));
 draw();
+// All options live in a hidden right-hand sidebar; it closes after a choice is made
+(()=>{const side=el('aside',{id:'side'},document.body),box=el('div',{id:'sidein'},side),arrow=el('button',{id:'arrow',type:'button'},document.body);
+box.append($('u'),$('s'),el('small',{id:'ins'}),$('t'));insShow();
+el('button',{textContent:'Reload instructions',onclick:loadRules},$('t'));
+el('button',{textContent:'Where entries go',onclick:async()=>{await RULES;const back=el('div',{id:'up'},document.body),b=el('div',{id:'upb'},back);b.style.textAlign='left';
+el('b',{textContent:INS},b);const txt=v=>v?typeof v=='string'?v:Object.values(v).map(txt).join('; '):'';
+for(const e of BOXES()){const id=e[0].replace(/_[^_]+$/,''),it=ITEMS[id]||{};el('div',{textContent:'Block '+e[1]+': '+e[2]+' / '+e[3]+'\n'+(txt([it.sourceRule,it.itemRules])||RULE[id]||'No rule for this item')},b)}
+el('button',{textContent:'Close',onclick:()=>back.remove()},el('div',{className:'rvbar'},b))}},$('t'));
+const show=o=>{side.classList.toggle('open',o);arrow.textContent=o?'›':'‹';arrow.ariaLabel=o?'Close options':'Open options';arrow.ariaExpanded=o};
+arrow.onclick=()=>show(!side.classList.contains('open'));
+box.addEventListener('click',e=>{if(e.target.closest('button'))show(false)});
+box.addEventListener('change',e=>{if(e.target.id!=='q'&&(e.target.id!=='u'||unit()))show(false)});
+box.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.target.id==='q'||e.target.id==='u'))show(false)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')show(false)});
+document.addEventListener('pointerdown',e=>{if(!side.contains(e.target)&&e.target!==arrow)show(false)});
+show(!unit())})();
 </script>
