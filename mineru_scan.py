@@ -64,14 +64,21 @@ def table_rows(markup):
     return parser.rows
 
 
-def as_pdf(path, folder):
-    """Give MinerU a plain PDF: keep every frame of a TIFF. Nothing is read here."""
+def as_pdf(path, password, folder):
+    """Give MinerU a plain PDF: unlock protected files and keep every frame of a TIFF. Nothing is read here."""
     target = os.path.join(folder, 'scan.pdf')
     if path.lower().endswith(IMAGES):
         with Image.open(path) as img:
             frames = [ImageOps.exif_transpose(f.copy()).convert('RGB') for f in ImageSequence.Iterator(img)]
         frames[0].save(target, 'PDF', save_all=True, append_images=frames[1:],
                        resolution=max(frames[0].size) / 11.7)
+    elif password:
+        source = pypdfium2.PdfDocument(path, password=password)
+        copy = pypdfium2.PdfDocument.new()
+        copy.import_pages(source)
+        copy.save(target)
+        copy.close()
+        source.close()
     else:
         return path
     return target
@@ -94,10 +101,10 @@ def run_mineru(path):
     return render_content_list(result.middle_json), len(result.pages)
 
 
-def scan(path):
+def scan(path, password=''):
     """Return one list per page; each row is {'cells': [...], 'heading': bool}."""
     with tempfile.TemporaryDirectory() as folder:
-        items, count = run_mineru(as_pdf(str(path), folder))
+        items, count = run_mineru(as_pdf(str(path), password, folder))
     pages = [[] for _ in range(count)]
     for item in items:
         page = pages[item['page_idx']]
@@ -128,6 +135,6 @@ def scan(path):
     return pages
 
 
-def lines(path):
+def lines(path, password=''):
     """Every page as text lines, table cells separated by two spaces."""
-    return [['  '.join(c for c in row['cells'] if c) for row in page] for page in scan(path)]
+    return [['  '.join(c for c in row['cells'] if c) for row in page] for page in scan(path, password)]

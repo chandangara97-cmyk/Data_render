@@ -1,8 +1,3 @@
-mineru>=4.5.2,<4.6
-openpyxl
-reportlab
-pandas
-xlrd
+mineru[torch]>=4.5.2,<4.6
 pillow
 pypdfium2
-pdfplumber
