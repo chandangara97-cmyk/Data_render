@@ -76,7 +76,11 @@ nav button.on{background:#e8effb;border-color:#1f4e96;color:#14233b;box-shadow:i
 #rv{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;background:#0f2447cc}
 #rvp{height:50%;overflow:auto;background:#fff}#rvp canvas,#rvp img{width:100%;height:auto;display:block}#rvp .zoom{width:220%;max-width:none}
 #rvb{height:50%;overflow:auto;background:#fff;color:#14233b;border-top:5px solid #e8a33d;border-radius:14px 14px 0 0;padding:12px;display:flex;flex-direction:column;gap:8px}
-#rvb>*{flex:0 0 auto}.rvl{font-size:16px;font-weight:700}#rvb input{font-size:22px;font-weight:700}
+#rvb>*{flex:0 0 auto}.rvpg>small{display:block;padding:6px 12px;background:#e9eef6;color:#14233b;position:sticky;top:0}
+.rvpg{border-bottom:4px solid #14233b;overflow-x:auto}
+.rvline{display:flex;flex-direction:column;gap:4px;border-top:1px solid #ccd5e3;padding-top:8px}
+.rvline input[type=checkbox]{width:auto}
+.rvl{font-size:16px;font-weight:700}#rvb input{font-size:22px;font-weight:700}
 .rvbar{display:flex;gap:8px;position:sticky;bottom:-12px;background:#fff;padding:6px 0}.rvbar button{flex:1;padding:12px}.rvbar .ok{flex:2;background:#1f7a4d;color:#fff;border-color:#1f7a4d}
 @media(orientation:landscape){#rv{flex-direction:row}#rvp,#rvb{height:100%;width:50%}#rvb{border-radius:0;border-top:0;border-left:5px solid #e8a33d}}
 </style><header><b>ASI 2025-26 <span class="sub">Annual Survey of Industries · Schedule entry</span></b> <input id="u" placeholder="Unit ID (DSL/PSL)" size="14"> <span id="s"></span><div id="pg" hidden><progress id="pb" max="100" style="width:100%;height:14px"></progress><div id="pt"></div></div><div id="t"><input id="q" type="search" placeholder="Search item" size="12">
@@ -261,7 +265,7 @@ async function parts(f){
 }
 $('bf').onchange=async()=>{if(!unit()){say('Enter the Unit ID first, then choose the file');$('bf').value='';return}
 const files=[...$('bf').files],id=unit();$('bf').disabled=true;await RULES;
-QUEUE=[];SKIPPED=[];SCANS=[];LINES=[];ADDED=DONE=0;MULT=null;$('dj').disabled=true;$('pg').hidden=true;let shown=false,lakh=false;const failed=[];
+QUEUE=[];SKIPPED=[];SCANS=[];LINES=[];ADDED=0;MULT=null;$('dj').disabled=true;$('pg').hidden=true;let shown=false,lakh=false;const failed=[];
 const add=(f,x,p)=>{if(/\d/.test(x))LINES.push({x:x.trim(),at:f.name+(p?', page '+p:'')})};
 try{for(const f of files){
 if(!/\.(pdf|jpe?g|png|tiff?|bmp|webp|json)$/i.test(f.name)){const t=await f.text();(t.match(/<table[\s\S]*?<\/table>/gi)||[]).forEach(h=>cells(h).forEach(x=>add(f,x)));t.replace(/<table[\s\S]*?<\/table>/gi,'').split('\n').forEach(x=>add(f,x));continue}
@@ -290,39 +294,80 @@ el('div',{textContent:help},h)});
 $('m').addEventListener('change',ev=>{const k=ev.target.dataset&&ev.target.dataset.k;if(k&&(V._src||{})[k])setSrc(k,null)});
 function setSrc(k,t){V._src=V._src||{};if(t)V._src[k]=t;else delete V._src[k];ls.set('asi:'+unit(),JSON.stringify(V));api('/_src/'+k,{method:'PUT',body:JSON.stringify(t)}).catch(()=>say('Source note kept on this device only'))}
 $('dj').onclick=()=>{for(const f of SCANS)el('a',{href:URL.createObjectURL(new Blob([f.text],{type:'application/json'})),download:f.name}).click()};
-async function showPage(box,x){box.textContent='';const n=+((x.l.match(/\(page (\d+)\)/)||[])[1]||0),f=x.f;
-if(!f||!n){box.textContent='Page preview not available. Check your copy of the balance sheet.';return}
-try{if(/\.pdf$/i.test(f.name)){if(!f.doc){pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';f.doc=pdfjsLib.getDocument({data:await f.arrayBuffer(),isEvalSupported:false}).promise}
-const pg=await(await f.doc).getPage(n),vp=pg.getViewport({scale:2}),c=el('canvas',{width:vp.width,height:vp.height},box);await pg.render({canvasContext:c.getContext('2d'),viewport:vp}).promise}
-else if(/\.(jpe?g|png|webp|bmp)$/i.test(f.name))el('img',{src:URL.createObjectURL(f)},box);else box.textContent='Page preview not available.'}catch(e){box.textContent='Could not show the page: '+e.message}
-if(box.firstChild&&box.firstChild.style)box.firstChild.onclick=ev=>ev.target.classList.toggle('zoom')}
-let SCANNING='',ADDED=0,DONE=0,MULT=null;
+const pageOf=x=>+((x.l.match(/\(page (\d+)\)/)||[])[1]||0);
+// Every source page of one entry, stacked in page order
+async function showPages(box,list){box.textContent='';const seen=[];
+for(const x of list){const n=pageOf(x);if(!seen.some(s=>s.f===x.f&&s.n===n))seen.push({f:x.f,n})}
+seen.sort((a,b)=>a.n-b.n);
+const slots=seen.map(s=>{const d=el('div',{className:'rvpg'},box);d.dataset.n=s.n;el('small',{textContent:s.f&&s.n?s.f.name+', page '+s.n:'Source page not known'},d);return[s,d]});
+for(const [{f,n},d] of slots){if(!d.isConnected)return;if(!f||!n){el('div',{textContent:'Check your copy of the balance sheet.'},d);continue}
+try{let img;if(/\.pdf$/i.test(f.name)){if(!f.doc){pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';f.doc=pdfjsLib.getDocument({data:await f.arrayBuffer(),isEvalSupported:false}).promise}
+const pg=await(await f.doc).getPage(n),vp=pg.getViewport({scale:2});img=el('canvas',{width:vp.width,height:vp.height},d);await pg.render({canvasContext:img.getContext('2d'),viewport:vp}).promise}
+else if(/\.(jpe?g|png|webp|bmp)$/i.test(f.name))img=el('img',{src:URL.createObjectURL(f)},d);else el('div',{textContent:'Page preview not available.'},d);
+if(img)img.onclick=()=>img.classList.toggle('zoom')}catch(e){el('div',{textContent:'Could not show the page: '+e.message},d)}}}
+// Open the block that holds this entry and bring its box into view
+function jump(k){const e=D.E.find(e=>e[0]==k);if(!e)return;B=e[1];$('q').value='';$('pe').checked=false;draw();
+const i=document.querySelector('#m input[data-k="'+k+'"]');if(i)i.scrollIntoView({block:'center'})}
+// Take the next entry in schedule order (block by block), with all its lines from all pages
+function takeEntry(){if(!QUEUE.length)return[];const at=x=>{const n=D.E.findIndex(e=>e[0]==x.k);return n<0?1e9:n};
+const first=QUEUE.reduce((a,x)=>at(x)<at(a)?x:a),group=first.k?QUEUE.filter(x=>x.k==first.k):[first];
+QUEUE=QUEUE.filter(x=>!group.includes(x));return group.sort((a,b)=>pageOf(a)-pageOf(b))}
+let SCANNING='',ADDED=0,MULT=null;
 const rvBtn=el('button',{textContent:'Review',hidden:true,onclick:()=>review()},$('t'));
-function badge(){rvBtn.hidden=!QUEUE.length;rvBtn.textContent='Review '+QUEUE.length+' figures'}
+const manyBtn=el('button',{textContent:'Verify many',hidden:true,onclick:()=>many()},$('t'));
+// Tick whole blocks or single items and confirm them together
+function many(){if($('rv'))return;const id=unit(),ov=el('div',{id:'rv'},document.body),page=el('div',{id:'rvp'},ov),pop=el('div',{id:'rvb'},ov);
+const close=m=>{ov.remove();badge();say(m);draw()};
+el('b',{textContent:'Select blocks or items to confirm'},pop);
+el('small',{textContent:'Tap "Show pages" to check an item against its source. Unplaced figures stay in Review.'},pop);
+const u=el('select',{},pop);el('option',{value:100000,textContent:'Sheet is in lakhs'},u);el('option',{value:1,textContent:'Sheet is in rupees'},u);u.value=MULT??(LAKH?100000:1);
+const groups=[],blocks=[],now=el('small',{});
+const val=x=>Math.round(x.v*u.value),money=v=>'₹'+v.toLocaleString('en-IN');
+const sync=()=>{for(const b of blocks){const n=b.items.filter(g=>g.c.checked).length;b.c.checked=n==b.items.length;b.c.indeterminate=n>0&&n<b.items.length}
+const on=groups.filter(g=>g.c.checked);now.textContent=on.length+' of '+groups.length+' items selected';
+for(const g of groups)g.info.textContent=g.list.map(x=>x.l+': '+money(val(x))).join('\n')+'\nTotal '+money(g.list.reduce((t,x)=>t+val(x),0))+(V[g.e[0]]?'. Box now has '+V[g.e[0]]:'')};
+for(const e of D.E){const list=QUEUE.filter(x=>x.k==e[0]);if(!list.length)continue;
+let b=blocks.find(b=>b.id==e[1]);if(!b){const lab=el('label',{className:'rvl'},pop);b={id:e[1],items:[],c:el('input',{type:'checkbox'},lab)};lab.append(' '+bname(e[1])+': '+HEADS[e[1]]);blocks.push(b);
+b.c.onchange=()=>{b.items.forEach(g=>g.c.checked=b.c.checked);sync()}}
+const d=el('div',{className:'rvline'},pop),lab=el('label',{},d),g={e,list,c:el('input',{type:'checkbox'},lab)};lab.append(' '+e[2]+' / '+e[3]);
+g.info=el('small',{},d);g.info.style.whiteSpace='pre-line';g.c.onchange=sync;
+el('button',{textContent:'Show pages',onclick:()=>{jump(e[0]);showPages(page,list)}},d);b.items.push(g);groups.push(g)}
+if(!groups.length)el('div',{textContent:'No placed figures are waiting. Use Review for unplaced ones.'},pop);
+u.onchange=()=>{MULT=+u.value;sync()};pop.append(now);sync();
+const bar=el('div',{className:'rvbar'},pop);
+el('button',{textContent:'✓ Confirm selected',className:'ok',onclick:()=>{if(id!==unit())return close('Unit ID changed, review stopped');
+const on=groups.filter(g=>g.c.checked);if(!on.length){now.textContent='Tick a block or an item first';return}
+V._sub=V._sub||{};let n=0;for(const g of on){const k=g.e[0],a=(V._sub[k]||[]).filter(y=>!g.list.some(x=>x.l==y.l));for(const x of g.list)a.push({l:x.l,v:val(x),on:true});V._sub[k]=a;total(k);n+=g.list.length;QUEUE=QUEUE.filter(x=>!g.list.includes(x))}
+keep();ADDED+=n;close(n+' figures confirmed, '+QUEUE.length+' waiting')}},bar);
+el('button',{textContent:'Close',onclick:()=>close('Nothing more confirmed')},bar)}
+function badge(){rvBtn.hidden=manyBtn.hidden=!QUEUE.length;rvBtn.textContent='Review '+QUEUE.length+' figures'}
 function review(){if($('rv'))return;const id=unit(),ov=el('div',{id:'rv'},document.body),page=el('div',{id:'rvp'},ov),pop=el('div',{id:'rvb'},ov);
 const close=m=>{ov.remove();badge();say(m);draw()};
 const next=()=>{if(!ov.isConnected)return;pop.textContent='';
 if(id!==unit())return close('Unit ID changed, review stopped');
-const x=QUEUE.shift();badge();
-if(!x){if(!SCANNING)return close(ADDED+' figures confirmed');page.textContent='';el('b',{textContent:'Waiting for the next figures…'},pop);const w=el('div',{textContent:SCANNING},pop);el('button',{textContent:'Close',onclick:()=>close('Scanning continues')},pop);
+const group=takeEntry();badge();
+if(!group.length){if(!SCANNING)return close(ADDED+' figures confirmed');page.textContent='';el('b',{textContent:'Waiting for the next figures…'},pop);const w=el('div',{textContent:SCANNING},pop);el('button',{textContent:'Close',onclick:()=>close('Scanning continues')},pop);
 const t=setInterval(()=>{if(!ov.isConnected)return clearInterval(t);w.textContent=SCANNING;if(QUEUE.length||!SCANNING){clearInterval(t);next()}},1000);return}
-DONE++;el('b',{textContent:'Check figure '+DONE+' ('+QUEUE.length+' waiting)'},pop);
-const st=el('small',{textContent:SCANNING},pop);const t=setInterval(()=>{if(!st.isConnected)return clearInterval(t);st.textContent=SCANNING||'Scanning finished'},1000);
-el('div',{className:'rvl',textContent:x.l},pop);
+const key=group[0].k;if(key)jump(key);
+const title=el('b',{},pop),st=el('small',{textContent:SCANNING},pop);const t=setInterval(()=>{if(!st.isConnected)return clearInterval(t);st.textContent=SCANNING||'Scanning finished'},1000);
 const s=el('select',{},pop);el('option',{value:'',textContent:'Choose block and item…'},s);
-const list=BOXES();const own=D.E.find(e=>e[0]==x.k);if(own&&!list.includes(own))list.unshift(own);
-for(const e of list)el('option',{value:e[0],textContent:'Block '+e[1]+' · '+e[2]+' / '+e[3]},s);s.value=x.k;
+const list=BOXES();const own=D.E.find(e=>e[0]==key);if(own&&!list.includes(own))list.unshift(own);
+for(const e of list)el('option',{value:e[0],textContent:'Block '+e[1]+' · '+e[2]+' / '+e[3]},s);s.value=key;
 const u=el('select',{},pop);el('option',{value:100000,textContent:'Sheet is in lakhs'},u);el('option',{value:1,textContent:'Sheet is in rupees'},u);u.value=MULT??(LAKH?100000:1);
-el('small',{textContent:'Read from sheet: '+x.v+' · Value to enter (₹):'},pop);
-const i=el('input',{type:'text',inputMode:'decimal'},pop),now=el('small',{},pop);
-const fill=()=>i.value=Math.round(x.v*u.value),cur=()=>now.textContent=s.value&&V[s.value]?'Box now has '+V[s.value]+'. Confirmed lines in one box are added together.':'';
-fill();cur();u.onchange=()=>{MULT=+u.value;fill()};s.onchange=cur;showPage(page,x);
+const rows=group.map(x=>{const d=el('div',{className:'rvline'},pop),lab=el('label',{},d),c=el('input',{type:'checkbox',checked:true},lab);lab.append(' '+x.l);
+el('small',{textContent:'Read from sheet: '+x.v+' · Value to enter (₹):'},d);const i=el('input',{type:'text',inputMode:'decimal'},d);
+i.onfocus=()=>page.querySelector('.rvpg[data-n="'+pageOf(x)+'"]')?.scrollIntoView({block:'start'});return{x,c,i}});
+const now=el('small',{},pop),num=r=>Number(r.i.value.replace(/,/g,''));
+const sum=()=>{const on=rows.filter(r=>r.c.checked);now.textContent=on.length+' of '+rows.length+' lines ticked, total ₹'+Math.round(on.reduce((a,r)=>a+(num(r)||0),0)).toLocaleString('en-IN')+(s.value&&V[s.value]?'. Box now has '+V[s.value]+'.':'')};
+const fill=()=>{rows.forEach(r=>r.i.value=Math.round(r.x.v*u.value));sum()};
+const head=()=>{const e=D.E.find(e=>e[0]==s.value);title.textContent=e?bname(e[1])+': '+e[2]+' / '+e[3]:'Not placed yet: choose its block and item'};
+head();fill();u.onchange=()=>{MULT=+u.value;fill()};s.onchange=()=>{head();sum();jump(s.value)};rows.forEach(r=>{r.c.onchange=sum;r.i.oninput=sum});showPages(page,group);
 const bar=el('div',{className:'rvbar'},pop);
-el('button',{textContent:'✓ Confirm',className:'ok',onclick:()=>{const k=s.value,v=Number(i.value.replace(/,/g,''));
+el('button',{textContent:'✓ Confirm entry',className:'ok',onclick:()=>{const k=s.value,on=rows.filter(r=>r.c.checked);
 if(id!==unit())return close('Unit ID changed, review stopped');
-if(!k||!i.value.trim()||isNaN(v)){now.textContent='Choose the item and enter a number first';return}
-V._sub=V._sub||{};const a=(V._sub[k]||[]).filter(y=>y.l!=x.l);a.push({l:x.l,v,on:true});V._sub[k]=a;total(k);keep();ADDED++;next()}},bar);
-el('button',{textContent:'Skip',onclick:next},bar);el('button',{textContent:'Close',onclick:()=>{QUEUE.unshift(x);DONE--;close('Review paused. Tap Review to continue')}},bar)};
+if(!k||!on.length||on.some(r=>!r.i.value.trim()||isNaN(num(r)))){now.textContent='Choose the item, tick at least one line and enter numbers';return}
+V._sub=V._sub||{};const a=(V._sub[k]||[]).filter(y=>!group.some(x=>x.l==y.l));for(const r of on)a.push({l:r.x.l,v:num(r),on:true});V._sub[k]=a;total(k);keep();ADDED+=on.length;next()}},bar);
+el('button',{textContent:'Skip',onclick:next},bar);el('button',{textContent:'Close',onclick:()=>{QUEUE.unshift(...group);close('Review paused. Tap Review to continue')}},bar)};
 next()}
 $('q').oninput=$('pe').onchange=draw;
 $('nx').onclick=()=>{const a=[...document.querySelectorAll('#g input')],f=a.indexOf(document.activeElement),n=a.slice(f+1).concat(a).find(i=>!i.value&&!i.disabled&&!i.readOnly&&i.dataset.k[0]!='A');if(n)n.focus();else say('No empty box in this view')};
