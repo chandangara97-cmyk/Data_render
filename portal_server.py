@@ -32,7 +32,7 @@ def allowed_host(header):
 
 
 def scan(source, folder):
-    """Parse the complete PDF in one MinerU call (not one model startup per page)."""
+    """Parse the PDF one page at a time so progress shows the current page."""
     STATE.update(now='Checking document and preparing pages', done=0, total=0)
     with tempfile.TemporaryDirectory() as normalized_folder:
         normalized = mineru_scan.as_pdf(str(source), '', normalized_folder)
@@ -41,13 +41,22 @@ def scan(source, folder):
         pdf.close()
         if not total:
             raise RuntimeError('The uploaded document contains no pages')
-        STATE.update(total=total, now=f'MinerU is parsing all {total} pages')
-        pages = mineru_scan.scan(normalized)
-    if len(pages) != total:
-        STATE['now'] = f'MinerU returned {len(pages)} of {total} pages'
-    else:
+        # One page per MinerU call, so the loading screen can say which page it is on.
+        STATE.update(total=total)
+        pages = []
+        source_pdf = pypdfium2.PdfDocument(str(normalized))
+        for i in range(total):
+            STATE.update(now=f'Reading page {i + 1} of {total}', done=i)
+            one = os.path.join(normalized_folder, f'page{i + 1}.pdf')
+            single = pypdfium2.PdfDocument.new()
+            single.import_pages(source_pdf, [i])
+            single.save(one)
+            single.close()
+            found = mineru_scan.scan(one)
+            pages.append([row for page in found for row in page])
+        source_pdf.close()
         STATE['now'] = 'Preparing extracted tables and text'
-    STATE['done'] = total
+        STATE['done'] = total
     # Convert page rows back to the block format consumed by the existing portal.
     blocks = []
     for page_idx, rows in enumerate(pages):

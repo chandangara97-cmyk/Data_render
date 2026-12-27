@@ -796,7 +796,7 @@ html:not([data-theme="dark"]) #ck{color:#0c1929}
 html[data-theme="dark"] #ck,html[data-theme="dark"] #ck .f{background:#0f1c30;color:#e6f1fc}
 #ckb{position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:50;padding:12px 18px;border-radius:24px;border:1px solid #a9d3f8;background:#dcefff;color:#0f3a66;font-weight:700}
 </style><script>
-(function(){try{var t=localStorage.getItem('asi:theme');if(!t)t=(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.setAttribute('data-theme',t)}catch(e){}})();
+(function(){try{var t=localStorage.getItem('asi:theme');if(!t)t='light';document.documentElement.setAttribute('data-theme',t)}catch(e){}})();
 </script><header><b>ASI 2025-26 <span class="sub">Annual Survey of Industries · Schedule entry</span></b> <input id="u" placeholder="Unit ID (DSL/PSL)" size="14"> <span id="s"></span> <button type="button" id="themeBtn" title="Toggle dark mode" aria-label="Toggle dark mode">🌙</button><div id="pg" hidden><progress id="pb" max="100" style="width:100%;height:14px"></progress><div id="pt"></div></div><div id="t"><input id="q" type="search" placeholder="Search item" size="12">
 <label><input id="pe" type="checkbox"> Pending only</label><button id="nx">Next empty</button>
 <select id="dir"><option value="d">Enter moves down</option><option value="r">Enter moves right</option></select><label>Load balance sheet <input id="bf" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.bmp,.webp,.json,.md,.txt,.csv"></label><button id="x">Download CSV</button> <button id="dj" disabled>Download scan JSON</button></div></header><div id="w"><nav id="n" style="display:flex"></nav>
@@ -819,7 +819,7 @@ $=i=>document.getElementById(i),ls={get(k){try{return localStorage.getItem(k)}ca
   };
   let saved=null;
   try{saved=localStorage.getItem(KEY)}catch(e){}
-  apply(saved==='dark'||saved==='light'?saved:(preferDark()?'dark':'light'));
+  apply(saved==='dark'||saved==='light'?saved:'light');
   const bind=()=>{
     const b=document.getElementById('themeBtn');
     if(b&&!b._themeBound){b._themeBound=1;b.addEventListener('click',()=>{
@@ -1115,7 +1115,7 @@ function send(body,name){return new Promise(done=>{const x=new XMLHttpRequest();
 x.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded/e.total*100);status('Uploading '+name,p+'% sent',p)}};
 x.onload=()=>done(new Response(x.responseText,{status:x.status}));x.onerror=x.onabort=()=>done(null);x.send(body)})}
 async function onePage(body,name){status('Uploading '+name,'Starting');const r=await send(body,name);let live=true,timer;
-const poll=async()=>{try{const p=await(await fetch('/progress',{cache:'no-store'})).json();if(live&&p.busy)status('Scanning '+name,p.now+(p.total?' ('+p.total+' pages)':'')+'\n'+p.seconds+' seconds so far')}catch(e){}if(live)timer=setTimeout(poll,2000)};
+const poll=async()=>{try{const p=await(await fetch('/progress',{cache:'no-store'})).json();if(live&&p.busy)status('Scanning '+name,p.now+'\n'+p.seconds+' seconds so far')}catch(e){}if(live)timer=setTimeout(poll,2000)};
 if(r&&r.ok){status('Scanning '+name,'Upload complete');poll()}
 try{return await scanResult(r)}finally{live=false;clearTimeout(timer)}}
 async function parts(f){
@@ -1264,6 +1264,12 @@ el('b',{textContent:'Options & tools',style:'font-size:15px;margin:0 0 4px'},box
 el('small',{textContent:'Unit ID stays in the top bar. Use this panel for search, scan, export and checks.',style:'color:var(--muted);line-height:1.4'},box);
 box.append(el('small',{id:'ins'}),$('t'));insShow();
 el('button',{textContent:'Reload instructions',onclick:loadRules},$('t'));
+let armedFor='';const wipe=el('button',{type:'button',textContent:'🗑 Erase this unit’s data',onclick:async()=>{const id=unit();if(!id)return say('Enter the Unit ID first');
+if(SCANNING)return say('Wait for the scan to finish before erasing');
+if(armedFor!==id){armedFor=id;wipe.textContent='Tap again to erase ALL data of unit '+id;setTimeout(()=>{armedFor='';wipe.textContent='🗑 Erase this unit’s data'},6000);return}
+armedFor='';try{await api('',{method:'DELETE'})}catch(e){wipe.textContent='🗑 Erase this unit’s data';return say('Nothing erased: the database could not be reached')}
+try{localStorage.removeItem('asi:'+id)}catch(e){}location.reload()}},$('t'));
+wipe.style.color='#dc2626';
 el('button',{textContent:'Where entries go',onclick:async()=>{await RULES;const back=el('div',{id:'up'},document.body),b=el('div',{id:'upb'},back);b.style.textAlign='left';
 el('b',{textContent:INS},b);const txt=v=>v?typeof v=='string'?v:Object.values(v).map(txt).join('; '):'';
 for(const e of BOXES()){const id=e[0].replace(/_[^_]+$/,''),it=ITEMS[id]||{};el('div',{textContent:'Block '+e[1]+': '+e[2]+' / '+e[3]+'\n'+(txt([it.sourceRule,it.itemRules])||RULE[id]||'No rule for this item')},b)}
