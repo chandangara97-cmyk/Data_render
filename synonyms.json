@@ -7,7 +7,8 @@
   "stock in hand raw material",
   "packing material stock",
   "stock of packing material",
-  "raw material"
+  "raw material",
+  "Packing material"
  ],
  "D_2": [
   "stock of fuel",
@@ -28,7 +29,10 @@
   "wip",
   "stock in process",
   "stock of wip",
-  "semi finished stock"
+  "semi finished stock",
+  "Work in progress",
+  "Processed goods",
+  "Semi-finished goods"
  ],
  "D_6": [
   "stock of finished goods",
@@ -168,7 +172,8 @@
  "F_2i": [
   "building maintenance",
   "repair of factory building",
-  "civil maintenance"
+  "civil maintenance",
+  "Building repair"
  ],
  "F_2ii": [
   "machinery repair",
@@ -180,7 +185,8 @@
   "electrical repair",
   "general repair",
   "repairs and maintenance",
-  "vehicle running and maintenance expenses"
+  "vehicle running and maintenance expenses",
+  "Machinery repair & maintenance"
  ],
  "F_3": [
   "audit fee",
@@ -216,7 +222,35 @@
   "professional fees",
   "newspaper and periodical",
   "membership subscription fees",
-  "security service charges"
+  "security service charges",
+  "Fuel expenses",
+  "Installation charges",
+  "Packing charges",
+  "Machinery testing",
+  "Loading & unloading",
+  "Bank charges",
+  "Legal & professional expenses",
+  "Membership fees",
+  "Telephone bills",
+  "Misc. expenses",
+  "Filing fees",
+  "Vehicle expenses",
+  "Short term certification charges",
+  "Long term certification charges",
+  "Service charges",
+  "Security service",
+  "Government fees",
+  "Analytical charges",
+  "Diwali gifts",
+  "Factory licence renewal fees",
+  "FSSAI return fees",
+  "FSSAI processing charges",
+  "Infrastructure development charges",
+  "HP State Pollution Control Board",
+  "Trade mark fees",
+  "Accommodation & conference expenses",
+  "Website domain expenses",
+  "Hotel expenses"
  ],
  "F_5": [
   "insurance premium",
@@ -247,13 +281,17 @@
   "finance charges",
   "interest on term loan",
   "interest on cash credit",
-  "interest to bank"
+  "interest to bank",
+  "Interest paid to bank",
+  "Interest on Poonawala Fincorp",
+  "Interest on Bajaj Finance"
  ],
  "F_12": [
   "freight inward",
   "carriage inward",
   "cartage inward",
-  "inward freight"
+  "inward freight",
+  "Freight (domestic)"
  ],
  "F_14": [
   "freight outward",
@@ -297,6 +335,12 @@
   "government grant",
   "transport subsidy",
   "interest subsidy",
-  "power subsidy"
+  "power subsidy",
+  "Duty drawback",
+  "Customs duty drawback"
+ ],
+ "F_15": [
+  "Freight export",
+  "Shipping clearance charges"
  ]
 }
