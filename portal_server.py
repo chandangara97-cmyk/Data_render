@@ -13,6 +13,7 @@ from urllib.parse import unquote, urlsplit
 import pypdfium2
 import mineru_scan
 import hr_reader
+import placer
 
 STATE = {'busy': False, 'done': 0, 'total': 0, 'now': '', 'start': 0, 'job': ''}
 LOCK = threading.Lock()
@@ -131,6 +132,16 @@ class Handler(BaseHTTPRequestHandler):
         if not allowed_host(self.headers.get('Host')):
             return self.send(403, b'{"error":"Host not allowed"}')
         name = Path(unquote(self.headers.get('X-Name', ''))).name
+        if self.path == '/place':
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if size <= 0 or size > MAX_UPLOAD:
+                    raise ValueError('Scan data is empty or too large')
+                found = placer.place(json.loads(self.rfile.read(size)))
+                return self.send(200, json.dumps(found).encode('utf-8'))
+            except Exception as err:
+                traceback.print_exc()
+                return self.send(500, json.dumps({'error': str(err)}).encode())
         if self.path == '/hr' and name:
             try:
                 size = int(self.headers.get('Content-Length', '0'))
@@ -141,7 +152,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as err:
                 traceback.print_exc()
                 return self.send(400, json.dumps({'error': str(err)}).encode())
-        if self.path != '/scan' or not name:
+        if self.path != '/scan' or not name:  # /place and /hr are handled above
             return self.send(404, b'{}')
         if not LOCK.acquire(blocking=False):
             return self.send(429, json.dumps({'error': 'another scan is still running; wait for it to finish'}).encode())

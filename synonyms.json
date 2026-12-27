@@ -6,7 +6,8 @@
   "rm stock",
   "stock in hand raw material",
   "packing material stock",
-  "stock of packing material"
+  "stock of packing material",
+  "raw material"
  ],
  "D_2": [
   "stock of fuel",
@@ -66,7 +67,8 @@
   "balance with revenue authorities",
   "accrued interest",
   "staff advance",
-  "short term loans and advances"
+  "short term loans and advances",
+  "interest accrued on fdr"
  ],
  "D_12": [
   "trade payables",
@@ -101,7 +103,15 @@
   "electricity payable",
   "bills payable",
   "other current liabilities",
-  "short term provisions"
+  "short term provisions",
+  "salary and wages payable",
+  "esic payable",
+  "director remuneration payable",
+  "provident fund payable",
+  "professional charges payable",
+  "water and electricity payable",
+  "job work exp payable",
+  "imprest payable"
  ],
  "D_17": [
   "term loan",
@@ -157,7 +167,9 @@
   "computer maintenance",
   "amc charges",
   "electrical repair",
-  "general repair"
+  "general repair",
+  "repairs and maintenance",
+  "vehicle running and maintenance expenses"
  ],
  "F_3": [
   "audit fee",
@@ -187,7 +199,13 @@
   "testing charges",
   "software charges",
   "vehicle running expenses",
-  "bank commission"
+  "bank commission",
+  "travelling and conveyance expenses",
+  "legal charges",
+  "professional fees",
+  "newspaper and periodical",
+  "membership subscription fees",
+  "security service charges"
  ],
  "F_5": [
   "insurance premium",
