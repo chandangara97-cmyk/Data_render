@@ -7,6 +7,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 # Fetch the models now; if this fails they are fetched on the first scan
 RUN mineru-kit models download --tier standard || echo "models will download on first scan"
-COPY portal_server.py mineru_scan.py hr_reader.py placer.py rules.json synonyms.json hr_data.html index.html asi_live.html ./
+COPY portal_server.py mineru_scan.py hr_reader.py placer.py rules.json synonyms.json hr_data.html index.html asi_live.html localdb.py db_rules.json vikesh.css ./
+COPY vendor ./vendor
 ENV PYTHONUNBUFFERED=1 MINERU_TIER=standard
 CMD ["python", "portal_server.py"]

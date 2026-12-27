@@ -34,7 +34,8 @@
   "stock of finished goods",
   "finished stock",
   "closing stock finished goods",
-  "stock in trade"
+  "stock in trade",
+  "Finished Goods"
  ],
  "D_8": [
   "cash in hand",
@@ -74,7 +75,8 @@
   "tds against gst",
   "gst electronic credit reversal",
   "tax collected at source tds",
-  "loans and advances imprest"
+  "loans and advances imprest",
+  "Other current assets"
  ],
  "D_12": [
   "trade payables",

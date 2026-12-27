@@ -2,8 +2,9 @@
 import html
 import json
 import re
-import urllib.request
 from pathlib import Path
+
+import localdb
 
 DB = 'https://asi-25-26-default-rtdb.asia-southeast1.firebasedatabase.app/asi_2025_26/'
 STOP = {'and', 'the', 'of', 'to', 'on', 'for', 'from', 'with', 'expense', 'expenses',
@@ -11,8 +12,7 @@ STOP = {'and', 'the', 'of', 'to', 'on', 'for', 'from', 'with', 'expense', 'expen
 
 
 def get(node):
-    with urllib.request.urlopen(DB + node + '.json', timeout=20) as r:
-        return json.load(r) or {}
+    return localdb.get(node) or {}
 
 
 def norm(text):
@@ -36,7 +36,7 @@ def heading(text, current):
 def lines(blocks):
     """Yield (label, page, side), taking the side from the last heading above the line."""
     side = ''
-    for block in blocks:
+    for number, block in enumerate(blocks):
         page = block.get('page_idx', 0) + 1
         if not block.get('table_body'):
             text = block.get('text') or ''
@@ -51,7 +51,7 @@ def lines(blocks):
                 side = heading(cells[0], side)
                 continue
             label = ' '.join(cells[:2]) if re.fullmatch(r'\d{6,8}', cells[0]) else cells[0]
-            yield label, page, side
+            yield label, page, side, number
 
 
 def allowed(item_side, line_side, label):
@@ -86,8 +86,8 @@ def place(blocks):
                     patterns.append((rule.get('order', 99), re.compile(rule['match'], re.I), item))
                 except re.error:
                     print('Bad placement pattern for', item)
-    out = {}
-    for label, page, side in lines(blocks):
+    out, first = {}, {}
+    for label, page, side, table in lines(blocks):
         item, why = words.get(norm(label)), 'word rule'
         if not item:
             hits = [(order, i) for order, pattern, i in patterns if pattern.search(label)]
@@ -98,5 +98,8 @@ def place(blocks):
         kind = rules.get(item, {}).get('side') or ('income' if item[0] in 'GJ' else 'expense' if item[0] in 'EFH' else '')
         if kind and not allowed(kind, side, label):
             item, why = '', f'{side} line, but the rule is for {kind}'
+        # the statement comes first; its notes repeat the same money
+        if item.startswith('D_') and first.setdefault(item, page) != page:
+            item, why = '', 'already counted from an earlier table'
         out[f'{label}|{page}'] = {'id': item, 'why': why}
     return out

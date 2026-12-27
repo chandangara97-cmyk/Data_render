@@ -1,0 +1,8 @@
+body{background:#f7f8fa!important;font-family:system-ui,-apple-system,sans-serif!important}
+.vnav{display:flex;flex-wrap:wrap;gap:18px;align-items:center;justify-content:space-between;padding:14px 20px;background:#fff;border-bottom:1px solid #e5e7eb}
+.vnav a{color:#1f2937;text-decoration:none;margin-right:14px;font-weight:600}
+.vhero{text-align:center;padding:28px 16px 12px;color:#1f2937}
+.vhero small{letter-spacing:.2em;text-transform:uppercase;color:#2563eb}
+.vhero b{display:block;font-size:2rem}
+.vfoot{text-align:center;padding:24px;color:#6b7280;border-top:1px solid #e5e7eb;margin-top:32px}
+section,details,.card{border-radius:14px}

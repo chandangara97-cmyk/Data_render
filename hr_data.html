@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HR Data Register</title>
-<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="/vendor/xlsx.full.min.js"></script>
+<script src="/vendor/pdf.js/3.11.174/pdf.min.js"></script>
 <style>
 body{margin:0;padding:16px;font:15px system-ui,sans-serif;background:#f4f6f3;color:#17261f}
 h1{margin:0 0 4px;font-size:22px}h2{font-size:16px;margin:24px 0 6px}
@@ -10,7 +10,7 @@ table{border-collapse:collapse;white-space:nowrap}th,td{border:1px solid #d3ddd6
 th{position:sticky;top:0;background:#1f4d38;color:#fff;white-space:normal;min-width:80px;vertical-align:bottom}
 td.n{text-align:right;font-variant-numeric:tabular-nums}tr.t td{background:#fff3c4;font-weight:700}
 tr.c td{background:#e3eee7;font-weight:700}td.bad{background:#ffd5d0}button{padding:6px 12px;margin-bottom:6px}
-</style></head><body>
+</style><link rel="stylesheet" href="/vikesh.css"></head><body><nav class="vnav"><b>TrueScan</b><span><a href="/">Scanner</a><a href="/hr_data.html">HR data</a><a href="/live">Live</a></span></nav><header class="vhero"><small>crafted simplicity</small><b>TrueScan ASI</b></header>
 <h1>HR Data Register</h1>
 <div class="box"><input type="file" id="f" multiple accept=".xls,.xlsx,.xlsm,.csv,.pdf,.jpg,.jpeg,.png"><div id="s">Choose an Excel, CSV or PDF file. It is read on this device only.</div></div>
 <div class="box"><label>Salary and wages as per P&amp;L (₹) <input id="pl" inputmode="decimal" oninput="compare()"></label><div id="cmp"></div></div>
@@ -101,7 +101,7 @@ col.onchange=()=>box.value=picked()[col.value]||'';col.onchange();
 box.onchange=()=>{const m=picked();if(box.value)m[col.value]=box.value;else delete m[col.value];try{localStorage.setItem('asi:hrmap',JSON.stringify(m))}catch(e){}}}
 function sheetRows(ws){const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:'',blankrows:true,range:'A1:'+XLSX.utils.encode_cell(XLSX.utils.decode_range(ws['!ref']||'A1').e)});
 for(const m of ws['!merges']||[]){const v=rows[m.s.r]?.[m.s.c];for(let r=m.s.r;r<=m.e.r;r++)for(let c=m.s.c;c<=m.e.c;c++)if(rows[r])rows[r][c]=v??''}return rows}
-async function pdfRows(file){pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+async function pdfRows(file){pdfjsLib.GlobalWorkerOptions.workerSrc='/vendor/pdf.js/3.11.174/pdf.worker.min.js';
 const doc=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise,pages=[];
 for(let p=1;p<=doc.numPages;p++){const items=(await(await doc.getPage(p)).getTextContent()).items.filter(i=>i.str.trim()),lines=[];
 for(const i of items.sort((a,b)=>b.transform[5]-a.transform[5]||a.transform[4]-b.transform[4])){let l=lines.find(l=>Math.abs(l.y-i.transform[5])<4);if(!l)lines.push(l={y:i.transform[5],i:[]});l.i.push(i)}
@@ -119,3 +119,4 @@ let n=0;for(const[s,r]of sheets)for(const t of split(r)){render(t,file.name+' ·
 notes.push(file.name+': '+(n?n+' table(s) found':'no table found (a scanned PDF has no readable text)'))}catch(err){notes.push(file.name+': could not be read ('+err.message+')')}}
 $('s').textContent=notes.join(' | ');compare();chooser()};
 </script></body></html>
+<footer class="vfoot">TrueScan ASI · runs from this project</footer>

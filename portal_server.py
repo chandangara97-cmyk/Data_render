@@ -14,6 +14,7 @@ import pypdfium2
 import mineru_scan
 import hr_reader
 import placer
+import localdb
 
 STATE = {'busy': False, 'done': 0, 'total': 0, 'now': '', 'start': 0, 'job': ''}
 LOCK = threading.Lock()
@@ -118,6 +119,13 @@ class Handler(BaseHTTPRequestHandler):
             if job in JOBS:
                 return self.send(*JOBS[job])
             return self.send(202 if STATE['busy'] and STATE.get('job') == job else 404, b'{}')
+        path = self.path.split('?')[0]
+        if path.startswith('/db/'):
+            return self.send(200, json.dumps(localdb.get(path[4:])).encode('utf-8'))
+        if path == '/vikesh.css' or path.startswith('/vendor/'):
+            file = PAGE.parent / ('vendor' if 'vendor' in path else '') / Path(path).name
+            if file.is_file():
+                return self.send(200, file.read_bytes(), 'text/css' if path.endswith('.css') else 'text/javascript')
         if self.path == '/':
             return self.send(200, PAGE.read_bytes(), 'text/html')
         if self.path == '/hr_data.html':
@@ -127,6 +135,21 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/live':
             return self.send(200, PAGE.with_name('asi_live.html').read_bytes(), 'text/html')
         return self.send(404, b'{}')
+
+    def change(self):
+        if not allowed_host(self.headers.get('Host')):
+            return self.send(403, b'{"error":"Host not allowed"}')
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+            if not self.path.startswith('/db/') or size > MAX_UPLOAD:
+                raise ValueError('Not allowed')
+            value = json.loads(self.rfile.read(size)) if size else None
+            done = localdb.write(self.command, self.path[4:], value)
+            return self.send(200, json.dumps(done).encode('utf-8'))
+        except Exception as err:
+            return self.send(400, json.dumps({'error': str(err)}).encode())
+
+    do_PUT = do_PATCH = do_DELETE = change
 
     def do_POST(self):
         if not allowed_host(self.headers.get('Host')):
