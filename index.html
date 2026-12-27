@@ -1003,8 +1003,10 @@ return null}
 let OPEN=[];
 const amt=x=>/^\(?\d{1,3}(,\d{2,3})*(\.\d+)?\)?$|^\(?\d+(\.\d+)?\)?$/.test(x)?+x.replace(/[,)]/g,'').replace('(','-'):NaN;
 const words=s=>(s.toLowerCase().match(/[a-z]{3,}/g)||[]).filter(w=>!['and','the','for','other','total','items','value','etc','any','own'].includes(w)).map(w=>w.replace(/s$/,''));
-const BOXES=()=>D.E.filter(e=>/^(Rs|Value \(Rs\)|Closing|Wages \(Rs\))$/.test(e[3])&&!['A','B','C','H','I','J','P2'].includes(e[1]));
+const BOXES=()=>D.E.filter(e=>/^(Rs|Value \(Rs\)|Closing|Wages \(Rs\)|Amount \(Rs\))$/.test(e[3])&&!['A','B','C','H','I','J','P2'].includes(e[1]));
 // Placement rules read from the instruction data in Firebase
+let SYN={};
+const norm=s=>s.toLowerCase().replace(/&/g,' and ').replace(/\ba\/c\b|\bexp\b\.?/g,' ').replace(/[^a-z ]/g,' ').split(/\s+/).filter(w=>w.length>1&&!['and','the','of','to','on','for','from','with','expense','expenses','account'].includes(w)).map(w=>w.replace(/ies$/,'y').replace(/([^s])s$/,'$1')).join(' ');
 let ITEMS={},NON=[],SCANS=[],SKIPPED=[];
 const DB='https://asi-25-26-default-rtdb.asia-southeast1.firebasedatabase.app/asi_2025_26/';
 const getDB=async p=>{const r=await fetch(DB+p+'.json');if(!r.ok)throw Error(r.status);return await r.json()||{}};
@@ -1013,9 +1015,9 @@ let INS='Instructions: loading from Firebase…',RULES;
 function insShow(){const d=document.getElementById('ins');if(d){d.textContent=INS;d.style.color=/NOT/.test(INS)?'#b3261e':'#1f7a4d'}}
 function loadRules(){INS='Instructions: loading from Firebase…';insShow();
 getDB('blockChecks').then(c=>BCHECK=c).catch(()=>{});
-return RULES=Promise.all([getDB('items'),getDB('nonItemRules')]).then(([i,n])=>{ITEMS=i;NON=Object.values(n).filter(Boolean).sort((a,b)=>a.order-b.order);
+return RULES=Promise.all([getDB('items'),getDB('nonItemRules'),getDB('synonyms').catch(()=>({}))]).then(([i,n,s])=>{SYN=s;ITEMS=i;NON=Object.values(n).filter(Boolean).sort((a,b)=>a.order-b.order);
 const c=Object.values(i).filter(Boolean).length;if(!c)throw Error('the items list is empty');
-INS='Instructions loaded: '+c+' items, '+NON.length+' leave-out rules'+(NON.length?'':' (NOT loaded: leave-out rules are empty)')}).catch(e=>{INS='Instructions NOT loaded ('+e.message+'). Only built-in matching is working.'}).then(insShow)}
+INS='Instructions loaded: '+c+' items, '+NON.length+' leave-out rules'+(NON.length?'':' (NOT loaded: leave-out rules are empty)')}).catch(e=>{INS='Instructions NOT loaded ('+e.message+'). Only built-in matching is working.'}).then(ghLoad).then(insShow)}
 loadRules();
 // Closest item for a differently named line. Only a suggestion, never added without confirmation
 function suggest(label){const l=[...new Set(words(label))];if(!l.length)return null;
@@ -1025,7 +1027,8 @@ const r=c.map(x=>{const hit=l.filter(w=>x.all.has(w));return{k:x.k,hit,n:hit.red
 return r[0]&&fits(r[0].k,label)&&r[0].n>=.5&&r[0].n>=1.5*(r[1]?.n||0)?r[0]:null}
 function boxOf(id){const b=BOXES().filter(e=>e[0].startsWith(id+'_'));return b.length==1?b[0][0]:null}
 function excluded(label){if(/inter\w*\s+(paid\s+)?on\s+((partner|proprietor)\S*\s+)?capital/i.test(label))return{name:'Interest on capital (manual 3.7.10)'};return NON.find(r=>{try{return new RegExp(r.match,'i').test(label)}catch(e){return false}})}
-function byRules(label){const ids=Object.keys(ITEMS),one=a=>a.length==1?boxOf(a[0]):null;
+function bySyn(label){const n=norm(label);if(!n)return null;const a=Object.keys(SYN).filter(id=>Object.values(SYN[id]).some(t=>norm(t)==n));return a.length==1?boxOf(a[0]):null}
+function byRules(label){const s=bySyn(label);if(s)return s;const ids=Object.keys(ITEMS),one=a=>a.length==1?boxOf(a[0]):null;
 const codes=label.match(/\b\d{6,8}\b/g)||[];
 let k=one(ids.filter(id=>codes.some(c=>String(ITEMS[id].sourceRule||'').includes(c))));if(k)return k;
 const p=label.toLowerCase().replace(/\b\d{6,8}\b/g,'').trim();if(words(p).length<2)return null;
@@ -1033,7 +1036,7 @@ return one(ids.filter(id=>boxOf(id)&&JSON.stringify([ITEMS[id].itemRules,ITEMS[i
 // A line can't go to an unrelated block, whatever a rule or remembered choice says
 function fits(k,label){const e=D.E.find(e=>e[0]==k);if(!e)return false;
 if(/borrowing|share capital|reserves?\b|surplus|payable|deferred tax|\bloans?\b/i.test(label)&&!/interest|expense|written/i.test(label))return e[1]=='D';
-if(e[1]=='E')return /wage|salar|staff|employee|worker|labou?r|bonus|provident|\bp\.?f\b|\besic?\b|gratuity|welfare|remuneration|stipend|leave/i.test(label);
+if(e[1]=='E')return /wage|salar|staff|employee|worker|labou?r|bonus|provident|\bp\.?f\b|\besic?\b|gratuity|welfare|remuneration|stipend|leave|gratia|epf|refreshment|medical|safety/i.test(label);
 return true}
 function warnFor(k,label){const x=excluded(label);if(x)return label+': the instructions leave this out ('+x.name+')';return fits(k,label)?'':label+': does not look like it belongs in this box'}
 let BCHECK={};
@@ -1381,4 +1384,38 @@ const why=el('textarea',{rows:2,placeholder:'Why is it doubtful? What did the un
 el('button',{textContent:'Mark as doubtful',onclick:()=>{if(!sel.value||!why.value.trim())return;V._note['m_'+sel.value]={t:sel.selectedOptions[0].textContent,r:why.value.trim()};saveChecks();checks()}},ck)}
 el('button',{textContent:'Checks and doubtful entries',onclick:checks},$('t'));
 el('button',{id:'ckb',type:'button',textContent:'✓ Checks',onclick:checks},document.body);
+
+// Words added by the user, kept in synonyms.json on GitHub
+function ghCfg(){const h=location.hostname.match(/^(.+)\.github\.io$/),r=location.pathname.split('/').filter(x=>x&&!/\.html?$/.test(x)).join('/');
+return Object.assign({repo:h?h[1]+'/'+(r||location.hostname):'',path:'synonyms.json',token:''},JSON.parse(ls.get('asi:gh')||'{}'))}
+function synSet(map,id,word){for(const k in map){map[k]=Object.values(map[k]).filter(t=>norm(t)!=norm(word))}(map[id]=map[id]||[]).push(word);return map}
+function synPending(){return JSON.parse(ls.get('asi:newwords')||'[]')}
+async function ghLoad(){try{const r=await fetch('synonyms.json',{cache:'no-store'});if(r.ok){const f=await r.json();for(const id in f)for(const t of f[id])synSet(SYN,id,t)}}catch(e){}
+for(const[id,t]of synPending())synSet(SYN,id,t)}
+async function ghSave(){const c=ghCfg();if(!c.repo||!c.token)throw Error('GitHub repository or token is missing');
+const url='https://api.github.com/repos/'+c.repo+'/contents/'+c.path,H={Authorization:'Bearer '+c.token,Accept:'application/vnd.github+json'};
+const r=await fetch(url,{headers:H,cache:'no-store'});if(!r.ok&&r.status!=404)throw Error('GitHub read failed ('+r.status+')');
+const old=r.ok?await r.json():null,map=old?JSON.parse(decodeURIComponent(escape(atob(old.content.replace(/\s/g,''))))):JSON.parse(JSON.stringify(SYN));
+const sent=synPending();for(const[id,t]of sent)synSet(map,id,t);
+const p=await fetch(url,{method:'PUT',headers:H,body:JSON.stringify({message:'Add balance sheet words',content:btoa(unescape(encodeURIComponent(JSON.stringify(map,null,1)))),sha:old?old.sha:undefined})});
+if(!p.ok)throw Error('GitHub save failed ('+p.status+')');
+ls.set('asi:newwords',JSON.stringify(synPending().filter(x=>!sent.some(y=>y[0]==x[0]&&y[1]==x[1]))))}
+async function addWord(){await RULES;const back=el('div',{id:'up'},document.body),b=el('div',{id:'upb'},back);b.style.textAlign='left';
+el('h3',{textContent:'Add a balance sheet word'},b);
+const field=(label,node)=>{const l=el('label',{textContent:label},b);l.style.display='block';l.appendChild(node);node.style.cssText='display:block;width:100%;margin:4px 0 10px';return node};
+const w=field('Name as written in the balance sheet',el('input',{},b)),s=field('Goes to',el('select',{},b));
+const seen=new Set();for(const e of BOXES()){const id=e[0].replace(/_[^_]+$/,'');if(seen.has(id)||!boxOf(id))continue;seen.add(id);el('option',{value:id,textContent:e[1]+' '+e[2]},s)}
+const c=ghCfg(),repo=field('GitHub repository (owner/name)',el('input',{value:c.repo},b)),path=field('File path in the repository',el('input',{value:c.path},b)),tok=field('GitHub token (kept on this device only)',el('input',{type:'password',value:c.token},b));
+const msg=el('div',{},b);
+el('button',{type:'button',textContent:'Save word',onclick:async()=>{const word=w.value.trim().toLowerCase(),id=s.value;
+if(!norm(word)){msg.textContent='Type a name first.';return}
+const bad=excluded(word);if(bad){msg.textContent='Not saved: the instructions leave this out ('+bad.name+').';return}
+if(!fits(boxOf(id),word)){msg.textContent='Not saved: the page does not allow this name in that block.';return}
+const was=Object.keys(SYN).find(k=>k!=id&&Object.values(SYN[k]).some(t=>norm(t)==norm(word)));
+if(was&&!confirm('This name now goes to '+was+'. Move it to '+id+'?'))return;
+ls.set('asi:gh',JSON.stringify({repo:repo.value.trim(),path:path.value.trim(),token:tok.value.trim()}));
+ls.set('asi:newwords',JSON.stringify([...synPending().filter(x=>norm(x[1])!=norm(word)),[id,word]]));synSet(SYN,id,word);
+msg.textContent='Saving…';try{await ghSave();msg.textContent='Saved to GitHub: '+word+' → '+id;w.value=''}catch(e){msg.textContent='Kept on this device, not yet on GitHub: '+e.message}}},b);
+el('button',{type:'button',textContent:'Close',onclick:()=>back.remove()},b)}
+el('button',{type:'button',textContent:'Add word',onclick:addWord},$('t'));
 </script>
