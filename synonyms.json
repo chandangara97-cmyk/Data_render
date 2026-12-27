@@ -45,7 +45,8 @@
   "cash and cash equivalents",
   "balance in current account",
   "petty cash",
-  "imprest cash"
+  "imprest cash",
+  "balance with state bank of india"
  ],
  "D_9": [
   "trade receivables",
@@ -68,7 +69,12 @@
   "accrued interest",
   "staff advance",
   "short term loans and advances",
-  "interest accrued on fdr"
+  "interest accrued on fdr",
+  "advance given to parties",
+  "tds against gst",
+  "gst electronic credit reversal",
+  "tax collected at source tds",
+  "loans and advances imprest"
  ],
  "D_12": [
   "trade payables",
@@ -77,7 +83,8 @@
   "creditors",
   "payable to suppliers",
   "due to msme",
-  "creditors for material"
+  "creditors for material",
+  "msme"
  ],
  "D_13": [
   "cc limit",
@@ -87,7 +94,8 @@
   "cash credit limit",
   "bank od",
   "packing credit",
-  "short term borrowings"
+  "short term borrowings",
+  "loans repayable on demand from banks"
  ],
  "D_14": [
   "expenses payable",
@@ -121,7 +129,8 @@
   "vehicle loan",
   "loan from directors",
   "debentures",
-  "machinery loan"
+  "machinery loan",
+  "due to directors"
  ],
  "E_11": [
   "staff bonus",
