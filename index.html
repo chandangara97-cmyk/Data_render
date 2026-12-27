@@ -1421,12 +1421,17 @@ el('button',{type:'button',textContent:'Add word',onclick:addWord},$('t'));
 
 // Block E figures from the HR Data Register
 function loadHr(){const pick=document.createElement('input');pick.type='file';pick.accept='.json';pick.onchange=async()=>{try{
-if(!unit()){alert('Enter the Unit ID first');return}const id=unit(),j=JSON.parse(await pick.files[0].text());
+await applyHr(JSON.parse(await pick.files[0].text()))}catch(e){alert('Not loaded: '+e.message)}};pick.click()}
+async function applyHr(j){if(!unit()){alert('Enter the Unit ID first');return}const id=unit();await RULES;
 if(j.type!='asi-hr')throw Error('this is not a file from the HR page');
 const list=Object.entries(j.boxes).filter(([k,v])=>D.E.some(e=>e[0]==k)&&Number.isFinite(v));
 const text=list.map(([k,v])=>{const e=D.E.find(e=>e[0]==k);return e[2]+' / '+e[3]+': '+v+(V[k]?' (replaces '+V[k]+')':'')}).join('\n');
 if(!list.length||!confirm('Put these into Block E of unit '+id+'?\n\n'+text)||id!==unit())return;
 for(const[k,v]of list){if(V._sub)delete V._sub[k];await save(k,String(v))}
-keep();draw();say(list.length+' HR figures entered in Block E')}catch(e){alert('Not loaded: '+e.message)}};pick.click()}
-el('button',{type:'button',textContent:'Load HR file',onclick:loadHr},$('t'));
+keep();draw();say(list.length+' HR figures entered in Block E');return true}
+// HR reader shown inside this page
+function openHr(){const back=el('div',{id:'hr'},document.body);back.style.cssText='position:fixed;inset:0;z-index:999;background:#fff;display:flex;flex-direction:column';
+el('button',{type:'button',textContent:'Close HR data',onclick:()=>back.remove()},back);el('iframe',{src:'hr_data.html'},back).style.cssText='flex:1;border:0;width:100%'}
+window.addEventListener('message',async e=>{if(e.origin!==location.origin||!e.data||e.data.type!='asi-hr')return;try{if(await applyHr(e.data))$('hr')?.remove()}catch(x){alert('Not entered: '+x.message)}});
+el('button',{type:'button',textContent:'HR data',onclick:openHr},$('t'));
 </script>

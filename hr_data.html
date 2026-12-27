@@ -12,9 +12,10 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}tr.t td{background:#fff3
 tr.c td{background:#e3eee7;font-weight:700}td.bad{background:#ffd5d0}button{padding:6px 12px;margin-bottom:6px}
 </style></head><body>
 <h1>HR Data Register</h1>
-<div class="box"><input type="file" id="f" multiple accept=".xls,.xlsx,.xlsm,.csv,.pdf"><div id="s">Choose an Excel, CSV or PDF file. It is read on this device only.</div></div>
+<div class="box"><input type="file" id="f" multiple accept=".xls,.xlsx,.xlsm,.csv,.pdf,.jpg,.jpeg,.png"><div id="s">Choose an Excel, CSV or PDF file. It is read on this device only.</div></div>
 <div class="box"><label>Salary and wages as per P&amp;L (₹) <input id="pl" inputmode="decimal" oninput="compare()"></label><div id="cmp"></div></div>
-<button onclick="download()">Download for ASI page</button>
+<button onclick="download()">Send to Block E</button>
+<div id="map" class="box">Choose a file to map columns.</div>
 <div id="o"></div>
 <script>
 const $=id=>document.getElementById(id),el=(t,p,x)=>{const e=document.createElement(t);if(x!==undefined)e.textContent=x;p.appendChild(e);return e};
@@ -78,9 +79,26 @@ if(/category of staff/i.test(all)){for(const r of t.rows){if(isTotal(r))continue
 else if(/contractor/i.test(all)){for(const s of['male','female']){add('E_5_mfg',t,new RegExp('paid for / '+s,'i'));add('E_5_non',t,new RegExp('non-manufacturing.*/ '+s,'i'));add('E_5_wage',t,new RegExp('wages / '+s,'i'))}}
 else if(/directly/i.test(all))for(const[id,s]of[['E_1','male'],['E_2','female']]){add(id+'_mfg',t,new RegExp('paid for / '+s,'i'));add(id+'_non',t,new RegExp('non-manufacturing.*/ '+s,'i'));add(id+'_wage',t,new RegExp('wages / '+s,'i'))}}
 return out}
-function download(){const boxes=asiBoxes(TABLES);if(!Object.keys(boxes).length){alert('No Block E figures found. Choose the manday file first.');return}
+function download(){const boxes=allBoxes();if(!Object.keys(boxes).length){alert('No Block E figures found. Choose the manday file first.');return}
 if(QN&&!confirm(QN+' queries are listed. Download only if they are cleared with the enterprise. Continue?'))return;
+if(window.parent!==window){window.parent.postMessage({type:'asi-hr',boxes},location.origin);return}
 const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({type:'asi-hr',boxes},null,1)],{type:'application/json'}));a.download='hr_for_asi.json';a.click()}
+// Python reads Excel/CSV when the portal server is running; otherwise the browser does
+async function pyRows(file){if(!/\.(xlsx?|xlsm|csv)$/i.test(file.name))return null;try{const r=await fetch('hr',{method:'POST',headers:{'X-Name':encodeURIComponent(file.name)},body:file});return r.ok?await r.json():null}catch(e){return null}}
+// Scanned PDF or photo: use the portal's MinerU scanner
+async function ocrRows(file){const r=await fetch('scan',{method:'POST',headers:{'X-Name':encodeURIComponent(file.name)},body:file});if(r.status!=202)throw Error('the scanner is not available or is busy');const{job}=await r.json();
+for(;;){await new Promise(f=>setTimeout(f,3000));const x=await fetch('result/'+job);if(x.status==202)continue;const j=await x.json();if(!x.ok)throw Error(j.error||'scan failed');
+const pages={};for(const b of j)if(b.table_body)for(const tr of new DOMParser().parseFromString(b.table_body,'text/html').querySelectorAll('tr'))(pages[b.page_idx]=pages[b.page_idx]||[]).push([...tr.cells].map(c=>c.textContent.trim()));
+return Object.entries(pages).map(([p,r])=>['page '+(+p+1),r])}}
+// Columns the rules do not recognise: the person chooses, and the page remembers
+const BOX=[1,2,3,5,7,8,9].flatMap(i=>['mfg','non','paid','wage'].map(k=>'E_'+i+'_'+k)).concat('E_11_wage','E_12_wage','E_13_wage');
+const picked=()=>{try{return JSON.parse(localStorage.getItem('asi:hrmap'))||{}}catch(e){return{}}};
+function allBoxes(){const out=asiBoxes(TABLES),sum={},map=picked();for(const t of TABLES)t.names.forEach((n,c)=>{const id=map[n];if(!id)return;for(const r of t.rows)if(!isTotal(r)){const v=num(r[c]);if(v)sum[id]=Math.round(((sum[id]||0)+v)*100)/100}});return Object.assign(out,sum)}
+function chooser(){const d=$('map');d.textContent='';el('b',d,'Column not recognised? Choose where it goes: ');const col=el('select',d),box=el('select',d);
+for(const n of new Set(TABLES.flatMap(t=>t.names)))el('option',col,n).value=n;
+el('option',box,'Do not send').value='';for(const b of BOX)el('option',box,b.replace('_',' item ').replace('_',' · ').replace('item ','item ')).value=b;
+col.onchange=()=>box.value=picked()[col.value]||'';col.onchange();
+box.onchange=()=>{const m=picked();if(box.value)m[col.value]=box.value;else delete m[col.value];try{localStorage.setItem('asi:hrmap',JSON.stringify(m))}catch(e){}}}
 function sheetRows(ws){const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:'',blankrows:true,range:'A1:'+XLSX.utils.encode_cell(XLSX.utils.decode_range(ws['!ref']||'A1').e)});
 for(const m of ws['!merges']||[]){const v=rows[m.s.r]?.[m.s.c];for(let r=m.s.r;r<=m.e.r;r++)for(let c=m.s.c;c<=m.e.c;c++)if(rows[r])rows[r][c]=v??''}return rows}
 async function pdfRows(file){pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -93,9 +111,11 @@ pages.push(cells.map(line=>{const r=cols.map(()=>'');for(const c of line){let be
 return pages}
 $('f').onchange=async e=>{$('o').textContent='';WAGES=0;TABLES=[];QN=0;const notes=[];
 for(const file of e.target.files){$('s').textContent='Reading '+file.name+'…';try{let sheets;
-if(/\.pdf$/i.test(file.name))sheets=(await pdfRows(file)).map((r,i)=>['page '+(i+1),r]);
-else{const csv=/\.csv$/i.test(file.name),wb=XLSX.read(csv?await file.text():await file.arrayBuffer(),{type:csv?'string':'array',cellDates:!csv,raw:csv});sheets=wb.SheetNames.map(n=>[n,sheetRows(wb.Sheets[n])])}
+sheets=await pyRows(file);
+if(!sheets&&/\.pdf$/i.test(file.name)){sheets=(await pdfRows(file)).map((r,i)=>['page '+(i+1),r]);if(!sheets.some(x=>split(x[1]).length))sheets=await ocrRows(file)}
+else if(!sheets&&/\.(jpe?g|png)$/i.test(file.name))sheets=await ocrRows(file);
+else if(!sheets){const csv=/\.csv$/i.test(file.name),wb=XLSX.read(csv?await file.text():await file.arrayBuffer(),{type:csv?'string':'array',cellDates:!csv,raw:csv});sheets=wb.SheetNames.map(n=>[n,sheetRows(wb.Sheets[n])])}
 let n=0;for(const[s,r]of sheets)for(const t of split(r)){render(t,file.name+' · '+s);n++}
 notes.push(file.name+': '+(n?n+' table(s) found':'no table found (a scanned PDF has no readable text)'))}catch(err){notes.push(file.name+': could not be read ('+err.message+')')}}
-$('s').textContent=notes.join(' | ');compare()};
+$('s').textContent=notes.join(' | ');compare();chooser()};
 </script></body></html>

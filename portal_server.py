@@ -12,6 +12,7 @@ from urllib.parse import unquote, urlsplit
 
 import pypdfium2
 import mineru_scan
+import hr_reader
 
 STATE = {'busy': False, 'done': 0, 'total': 0, 'now': '', 'start': 0, 'job': ''}
 LOCK = threading.Lock()
@@ -118,6 +119,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(202 if STATE['busy'] and STATE.get('job') == job else 404, b'{}')
         if self.path == '/':
             return self.send(200, PAGE.read_bytes(), 'text/html')
+        if self.path == '/hr_data.html':
+            return self.send(200, PAGE.with_name('hr_data.html').read_bytes(), 'text/html')
         if self.path == '/live':
             return self.send(200, PAGE.with_name('asi_live.html').read_bytes(), 'text/html')
         return self.send(404, b'{}')
@@ -126,6 +129,16 @@ class Handler(BaseHTTPRequestHandler):
         if not allowed_host(self.headers.get('Host')):
             return self.send(403, b'{"error":"Host not allowed"}')
         name = Path(unquote(self.headers.get('X-Name', ''))).name
+        if self.path == '/hr' and name:
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if size <= 0 or size > MAX_UPLOAD:
+                    raise ValueError('File is empty or too large')
+                rows = hr_reader.read(name, self.rfile.read(size))
+                return self.send(200, json.dumps(rows, default=str).encode('utf-8'))
+            except Exception as err:
+                traceback.print_exc()
+                return self.send(400, json.dumps({'error': str(err)}).encode())
         if self.path != '/scan' or not name:
             return self.send(404, b'{}')
         if not LOCK.acquire(blocking=False):

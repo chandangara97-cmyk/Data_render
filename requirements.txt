@@ -2,3 +2,5 @@
 mineru>=4.5.2,<5
 Pillow>=10.0
 pypdfium2>=4.30
+openpyxl>=3.1
+xlrd>=2.0
