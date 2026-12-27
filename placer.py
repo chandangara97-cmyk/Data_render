@@ -69,7 +69,12 @@ def place(blocks):
     words = {norm(w): item for item, rule in rules.items() for w in rule['words']}
     # words added from the page override the built-in ones
     added = json.loads((folder / 'synonyms.json').read_text(encoding='utf-8'))
-    for source in (added, get('synonyms')):
+    try:
+        extra = get('synonyms')
+    except OSError as err:
+        print('Firebase added words not read, continuing without them:', err)
+        extra = {}
+    for source in (added, extra):
         for item, names in source.items():
             for name in (names.values() if isinstance(names, dict) else names):
                 words.setdefault(norm(name), item)
