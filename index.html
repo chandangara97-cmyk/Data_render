@@ -1,4 +1,4 @@
-<nav class="vnav"><b>TrueScan</b><span><a href="/">Scanner</a><a href="/hr_data.html">HR data</a><a href="/live">Live</a></span></nav><header class="vhero"><small>crafted simplicity</small><b>TrueScan ASI</b></header><!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ASI 2025-26 Part I entry portal</title><style>
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@500&display=swap');
 
@@ -1453,4 +1453,4 @@ function openHr(){const back=el('div',{id:'hr'},document.body);back.style.cssTex
 el('button',{type:'button',textContent:'Close HR data',onclick:()=>back.remove()},back);el('iframe',{src:'hr_data.html'},back).style.cssText='flex:1;border:0;width:100%'}
 window.addEventListener('message',async e=>{if(e.origin!==location.origin||!e.data||e.data.type!='asi-hr')return;try{if(await applyHr(e.data))$('hr')?.remove()}catch(x){alert('Not entered: '+x.message)}});
 el('button',{type:'button',textContent:'HR data',onclick:openHr},$('t'));
-</script><link rel="stylesheet" href="/vikesh.css"><footer class="vfoot">TrueScan ASI · runs from this project</footer>
+</script><link rel="stylesheet" href="/vikesh.css">
