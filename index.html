@@ -994,28 +994,32 @@ const getDB=async p=>{const r=await fetch(DB+p+'.json');if(!r.ok)throw Error(r.s
 let INS='Instructions: loading from Firebase…',RULES;
 function insShow(){const d=document.getElementById('ins');if(d){d.textContent=INS;d.style.color=/NOT/.test(INS)?'#b3261e':'#1f7a4d'}}
 function loadRules(){INS='Instructions: loading from Firebase…';insShow();
+getDB('blockChecks').then(c=>BCHECK=c).catch(()=>{});
 return RULES=Promise.all([getDB('items'),getDB('nonItemRules')]).then(([i,n])=>{ITEMS=i;NON=Object.values(n).filter(Boolean).sort((a,b)=>a.order-b.order);
 const c=Object.values(i).filter(Boolean).length;if(!c)throw Error('the items list is empty');
 INS='Instructions loaded: '+c+' items, '+NON.length+' leave-out rules'+(NON.length?'':' (NOT loaded: leave-out rules are empty)')}).catch(e=>{INS='Instructions NOT loaded ('+e.message+'). Only built-in matching is working.'}).then(insShow)}
 loadRules();
 // Closest item for a differently named line. Only a suggestion, never added without confirmation
 function suggest(label){const l=[...new Set(words(label))];if(!l.length)return null;
-const c=BOXES().map(e=>{const it=ITEMS[e[0].replace(/_[^_]+$/,'')]||{};return{k:e[0],name:words(e[2]),all:new Set(words(e[2]+' '+JSON.stringify([it.itemRules,it.sourceRule])+' '+D.G[e[5]]))}});
+const c=BOXES().map(e=>{const it=ITEMS[e[0].replace(/_[^_]+$/,'')]||{};return{k:e[0],name:words(e[2]),all:new Set(words(e[2]+' '+JSON.stringify([it.itemRules,it.sourceRule,it.placement])+' '+D.G[e[5]]))}});
 const df=w=>c.filter(x=>x.all.has(w)).length;
 const r=c.map(x=>{const hit=l.filter(w=>x.all.has(w));return{k:x.k,hit,n:hit.reduce((t,w)=>t+(x.name.includes(w)?3:1)/df(w),0)}}).sort((a,b)=>b.n-a.n);
 return r[0]&&fits(r[0].k,label)&&r[0].n>=.5&&r[0].n>=1.5*(r[1]?.n||0)?r[0]:null}
 function boxOf(id){const b=BOXES().filter(e=>e[0].startsWith(id+'_'));return b.length==1?b[0][0]:null}
-function excluded(label){return NON.find(r=>{try{return new RegExp(r.match,'i').test(label)}catch(e){return false}})}
+function excluded(label){if(/inter\w*\s+(paid\s+)?on\s+((partner|proprietor)\S*\s+)?capital/i.test(label))return{name:'Interest on capital (manual 3.7.10)'};return NON.find(r=>{try{return new RegExp(r.match,'i').test(label)}catch(e){return false}})}
 function byRules(label){const ids=Object.keys(ITEMS),one=a=>a.length==1?boxOf(a[0]):null;
 const codes=label.match(/\b\d{6,8}\b/g)||[];
 let k=one(ids.filter(id=>codes.some(c=>String(ITEMS[id].sourceRule||'').includes(c))));if(k)return k;
 const p=label.toLowerCase().replace(/\b\d{6,8}\b/g,'').trim();if(words(p).length<2)return null;
-return one(ids.filter(id=>boxOf(id)&&JSON.stringify(ITEMS[id].itemRules||'').toLowerCase().includes(p)))}
+return one(ids.filter(id=>boxOf(id)&&JSON.stringify([ITEMS[id].itemRules,ITEMS[id].placement]).toLowerCase().includes(p)))}
 // A line can't go to an unrelated block, whatever a rule or remembered choice says
 function fits(k,label){const e=D.E.find(e=>e[0]==k);if(!e)return false;
 if(/borrowing|share capital|reserves?\b|surplus|payable|deferred tax|\bloans?\b/i.test(label)&&!/interest|expense|written/i.test(label))return e[1]=='D';
 if(e[1]=='E')return /wage|salar|staff|employee|worker|labou?r|bonus|provident|\bp\.?f\b|\besic?\b|gratuity|welfare|remuneration|stipend|leave/i.test(label);
 return true}
+function warnFor(k,label){const x=excluded(label);if(x)return label+': the instructions leave this out ('+x.name+')';return fits(k,label)?'':label+': does not look like it belongs in this box'}
+let BCHECK={};
+const flat=v=>v?typeof v=='object'?Object.values(v).map(flat).filter(Boolean).join('\n'):String(v):'';
 // Drop the schedule / note number column so it is never read as an amount
 function noteless(rows){const c=rows.map(r=>r.split(' | '));let n=-1;
 for(const r of c.slice(0,3)){n=r.findIndex(x=>/^(sch(edule)?|notes?)\b\.?\s*(no\.?|number)?$/i.test(x.trim()));if(n>0)break}
@@ -1052,7 +1056,11 @@ if(!x.cur&&!x.prev)continue;
 if(/(profit|loss).*before.*tax/i.test(label)){V._pl=String(times(x.cur,LAKH?100000:1));V._plsrc=x.l;saveChecks();continue}
 if(rule){SKIPPED.push(x.l+': '+rule.name);continue}
 if(k){put(k,x.l,x.cur,x.prev);done++}else OPEN.push(x)}
-QUEUE.push(...PEND,...OPEN.map(x=>({k:'',l:x.l,v:x.cur,f:CUR,label:x.label,hint:suggest(x.label)})));PEND=null;OPEN=[];draw();tray();
+const held=[];let entered=0;V._sub=V._sub||{};const hit=new Set();
+for(const x of PEND){const a=V._sub[x.k]||[];if((!a.length&&V[x.k])||excluded(x.l.replace(/ \(page \d+\)$/,''))){held.push(x);continue}
+V._sub[x.k]=[...a.filter(y=>y.l!=x.l),{l:x.l,v:times(x.v,LAKH?100000:1),on:true}];hit.add(x.k);entered++}
+hit.forEach(total);if(entered)keep();done=entered;
+QUEUE.push(...held,...OPEN.map(x=>({k:'',l:x.l,v:x.cur,f:CUR,label:x.label,hint:suggest(x.label)})));PEND=null;OPEN=[];draw();tray();
 return done+' entries placed under items, '+OPEN.length+' to assign, '+review+' merged rows to enter by hand, '+SKIPPED.length+' left out by the instruction rules.'+(fa?'':' Asset table not found or totals differ.')}
 function tray(){let t=$('tray');if(!t){t=document.createElement('details');t.id='tray';t.style.cssText='padding:8px 16px;max-height:40vh;overflow:auto';$('m').before(t)}
 t.textContent='';t.hidden=!OPEN.length&&!SKIPPED.length;el('summary',{textContent:OPEN.length+' to assign, '+SKIPPED.length+' left out (tap)'},t);
@@ -1114,7 +1122,7 @@ for(const b of j){const pn=b.page_idx>=0?b.page_idx+1:0;(b.table_body?cells(b.ta
 badge()}
 catch(e){failed.push((part.n?'page '+part.n:f.name)+' ('+e.message+')');if(id!==unit()||/server|scanner|Codespace/i.test(e.message))throw e}}
 if(all.length&&!isJson){SCANS.push({name:f.name.replace(/\.[^.]+$/,'')+'.json',text:JSON.stringify(all)});$('dj').disabled=false}}
-say('Scanning finished. '+QUEUE.length+' figures waiting.'+(failed.length?' Failed: '+failed.join('; '):''));
+say('Scanning finished. Matched figures are in the schedule. '+QUEUE.length+' figures waiting.'+(failed.length?' Failed: '+failed.join('; '):''));
 summary(failed.length?'Scan finished with problems':'Data fetched',QUEUE.length+' figures waiting for your check.\n'+SKIPPED.length+' left out by the instruction rules.'+(failed.length?'\nFailed: '+failed.join('; '):''))}
 catch(e){PEND=null;say('Stopped: '+e.message);summary('Scan stopped',e.message)}
 SCANNING='';$('bf').disabled=false;$('bf').value='';badge()};
@@ -1125,7 +1133,9 @@ const words=(e[2].toLowerCase().match(/[a-z]{4,}/g)||[]).filter(w=>!['other','to
 const hits=LINES.map(l=>[words.filter(w=>l.x.toLowerCase().includes(w)).length,l]).filter(a=>a[0]).sort((a,b)=>b[0]-a[0]).slice(0,8);
 if(LINES.length&&!hits.length)el('div',{textContent:'No matching line found. Enter it by hand.'},h);
 for(const [,l] of hits){const d=el('div',{textContent:l.at+': '+l.x+' '},h);if(!i.readOnly)for(const n of l.x.match(/\(?\d[\d,]*(\.\d+)?\)?/g)||[])el('button',{textContent:n,onmousedown:v=>v.preventDefault(),onclick:()=>{const val=n.replace(/,/g,'').replace(/^\((.*)\)$/,'-$1').replace(/[()]/g,'');i.value=val;i.picked=true;setSrc(k,l.at+': '+l.x);save(k,val)}},d)}
-el('div',{textContent:help},h)});
+el('div',{textContent:help},h);
+const it=ITEMS[k.replace(/_[^_]+$/,'')]||{};
+for(const [name,v] of [['Source rule',it.sourceRule],['Item rules',it.itemRules],['Where to place',it.placement],['Note',it.note],['Checks',it.checksRef],['Block rules',it.blockRules],['Block scrutiny checks',BCHECK[e[1]]]]){if(!flat(v))continue;const d=el('details',{},h);el('summary',{textContent:name},d);el('div',{textContent:flat(v)},d).style.whiteSpace='pre-line'}});
 $('m').addEventListener('change',ev=>{const k=ev.target.dataset&&ev.target.dataset.k;if(k&&(V._src||{})[k])setSrc(k,null)});
 function setSrc(k,t){V._src=V._src||{};if(t)V._src[k]=t;else delete V._src[k];ls.set('asi:'+unit(),JSON.stringify(V));api('/_src/'+k,{method:'PUT',body:JSON.stringify(t)}).catch(()=>say('Source note kept on this device only'))}
 $('dj').onclick=()=>{for(const f of SCANS)el('a',{href:URL.createObjectURL(new Blob([f.text],{type:'application/json'})),download:f.name}).click()};
@@ -1197,14 +1207,14 @@ const now=el('small',{},pop),num=r=>Number(r.i.value.replace(/,/g,''));
 const sum=()=>{const on=rows.filter(r=>r.c.checked);now.textContent=on.length+' of '+rows.length+' lines ticked, total ₹'+inr(exact(on.map(r=>num(r))))+(s.value&&V[s.value]?'. Box now has '+V[s.value]+'.':'')};
 const fill=()=>{rows.forEach(r=>r.i.value=times(r.x.v,u.value));sum()};
 const head=()=>{const e=D.E.find(e=>e[0]==s.value);title.textContent=e?bname(e[1])+': '+e[2]+' / '+e[3]:'Not placed yet: choose its block and item'};
-head();if(s.value&&!key){title.textContent='Suggestion, '+title.textContent;jump(s.value)}fill();u.onchange=()=>{MULT=+u.value;fill()};s.onchange=()=>{head();sum();jump(s.value)};rows.forEach(r=>{r.c.onchange=sum;r.i.oninput=sum});showPages(page,group);
+const moved=el('small',{},pop);let sure='';head();if(s.value&&!key){title.textContent='Suggestion, '+title.textContent;jump(s.value)}fill();u.onchange=()=>{MULT=+u.value;fill()};s.onchange=()=>{head();sum();jump(s.value);moved.textContent=s.value?'The line(s) below will be put into this box.':''};rows.forEach(r=>{r.c.onchange=sum;r.i.oninput=sum});showPages(page,group);
 // Verify all placed figures, or one block only, with a second tap to confirm
 const blockOf=k=>(D.E.find(e=>e[0]==k)||[])[1];
 const bulk=el('div',{className:'rvline'},pop),pick=el('select',{},bulk),go=el('button',{},bulk);
 const waiting=()=>[...rows.filter(r=>r.c.checked&&s.value).map(r=>({k:s.value,x:r.x,v:num(r),cur:true})),...QUEUE.filter(x=>x.k).map(x=>({k:x.k,x,v:times(x.v,u.value)}))];
 el('option',{value:'',textContent:'All blocks'},pick);
 for(const b of [...new Set(waiting().map(w=>blockOf(w.k)))].sort())el('option',{value:b,textContent:'Only '+bname(b)},pick);
-const scope=()=>waiting().filter(w=>!pick.value||blockOf(w.k)==pick.value);
+const scope=()=>waiting().filter(w=>!warnFor(w.k,w.x.label||w.x.l)&&!pick.value||blockOf(w.k)==pick.value);
 let armed=false;const label=()=>{armed=false;go.textContent=(pick.value?'Verify this block':'✓ Verify all')+' ('+scope().length+')'};
 label();pick.onchange=label;[u,s].forEach(x=>x.addEventListener('change',label));rows.forEach(r=>{r.c.addEventListener('change',label);r.i.addEventListener('input',label)});
 go.onclick=()=>{if(id!==unit())return close('Unit ID changed, review stopped');const list=scope();
@@ -1218,6 +1228,7 @@ const bar=el('div',{className:'rvbar'},pop);
 el('button',{textContent:'✓ Confirm entry',className:'ok',onclick:()=>{const k=s.value,on=rows.filter(r=>r.c.checked);
 if(id!==unit())return close('Unit ID changed, review stopped');
 if(!k||!on.length||on.some(r=>!r.i.value.trim()||isNaN(num(r)))){now.textContent='Choose the item, tick at least one line and enter numbers';return}
+const w=on.map(r=>warnFor(k,r.x.label||r.x.l)).filter(Boolean).join('; ');if(w&&sure!==k+w){sure=k+w;now.textContent='Warning: '+w+'. Tap Confirm again to enter anyway.';return}
 V._sub=V._sub||{};const a=(V._sub[k]||[]).filter(y=>!group.some(x=>x.l==y.l));for(const r of on)a.push({l:r.x.l,v:num(r),on:true});V._sub[k]=a;total(k);keep();ADDED+=on.length;if(!key&&group[0].label){const m=JSON.parse(ls.get('asi:map')||'{}');m[group[0].label]=k;ls.set('asi:map',JSON.stringify(m))}next()}},bar);
 el('button',{textContent:'Skip',onclick:next},bar);el('button',{textContent:'Close',onclick:()=>{QUEUE.unshift(...group);close('Review paused. Tap Review to continue')}},bar)};
 next()}
