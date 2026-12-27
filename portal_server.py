@@ -121,6 +121,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, PAGE.read_bytes(), 'text/html')
         if self.path == '/hr_data.html':
             return self.send(200, PAGE.with_name('hr_data.html').read_bytes(), 'text/html')
+        if self.path.split('?')[0] == '/synonyms.json':
+            return self.send(200, PAGE.with_name('synonyms.json').read_bytes())
         if self.path == '/live':
             return self.send(200, PAGE.with_name('asi_live.html').read_bytes(), 'text/html')
         return self.send(404, b'{}')
