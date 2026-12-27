@@ -1060,7 +1060,10 @@ let PEND=null,QUEUE=[],CUR=null,LAKH=false;
 function addSub(k,l,v){if(PEND){if(PEND.some(x=>x.k==k&&x.l==l&&x.v==v))return false;PEND.push({k,l,v,f:CUR});return true}V._sub=V._sub||{};const a=V._sub[k]=V._sub[k]||[];const same=a.find(s=>s.l==l);
 if(same){if(big(same.v)===big(v))return false;if(!confirm('Attention: value changed\n'+l+'\nOld: '+same.v+'\nNew: '+v+'\nUpdate it?'))return false;same.v=v;if(same.on)total(k);return true}
 const typed=!a.length&&V[k];a.push({l,v,on:!typed});if(a[a.length-1].on)total(k);return true}
-function put(k,l,cur,prev){addSub(k,l,cur);const o=k.replace(/_[^_]+$/,''),op=D.E.find(e=>e[0].startsWith(o+'_')&&e[3]=='Opening');
+function put(k,l,cur,prev){addSub(k,l,cur);
+// outstanding loans (D17) include short-term borrowing (D13)
+if(/^D_13_/.test(k)){const c=D.E.find(e=>e[0]===k)[3],z=D.E.find(e=>e[0].startsWith('D_17_')&&e[3]===c);if(z)put(z[0],l,cur,prev)}
+const o=k.replace(/_[^_]+$/,''),op=D.E.find(e=>e[0].startsWith(o+'_')&&e[3]=='Opening');
 if(prev!==undefined&&op&&D.E.find(e=>e[0]==k)[3]=='Closing')addSub(op[0],l,prev)}
 // Python on the portal server reads the Local database instructions and picks the item
 let PY={},PYPAGE=0;
@@ -1453,4 +1456,63 @@ function openHr(){const back=el('div',{id:'hr'},document.body);back.style.cssTex
 el('button',{type:'button',textContent:'Close HR data',onclick:()=>back.remove()},back);el('iframe',{src:'hr_data.html'},back).style.cssText='flex:1;border:0;width:100%'}
 window.addEventListener('message',async e=>{if(e.origin!==location.origin||!e.data||e.data.type!='asi-hr')return;try{if(await applyHr(e.data))$('hr')?.remove()}catch(x){alert('Not entered: '+x.message)}});
 el('button',{type:'button',textContent:'HR data',onclick:openHr},$('t'));
-</script><link rel="stylesheet" href="/vikesh.css">
+</script><style>
+.sc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.sc-b{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--success);border-radius:6px;padding:12px;color:var(--ink)}
+.sc-b.w{border-left-color:var(--danger)}.sc-b.c{border-left-color:var(--warn)}
+.sc-b h3{margin:0 0 4px;font-size:15px}.sc-p{border-top:1px solid var(--line);padding:8px 0;font-size:13px}
+.sc-p b{display:block;color:var(--warn)}.sc-p.w b{color:var(--danger)}.sc-p button,.sc-b>button{margin:6px 6px 0 0}
+</style><script>
+let HOME=true;
+function scrutiny(){
+const P=[],add=(b,lv,text,keys=[])=>P.push({b,lv,text,keys:keys.filter(k=>D.E.some(e=>e[0]==k))});
+const has=k=>String(V[k]??'').trim()!=='',n=k=>Number(String(V[k]??0).replace(/,/g,''))||0,r=(a,z)=>span(a,z);
+const a=analyse(),map={wcneg:'D',wcvar:'D',gva:'J',ratio:'J',distr:'J',bonus:'E',resale:'G',g5:'G',g7:'G'};
+for(const f of a.list){if(f.id=='queue')continue;const i=f.id,b=map[i]||(i[0]=='s'?D.E.find(e=>e[0]==i.slice(1))?.[1]:i[0].toUpperCase());
+ add(b,/^(g5|g7|c\d|s)/.test(i)?'w':'c',f.text,fixKeys(i))}
+for(const e of D.E){const[k,b]=e;if('CDEFGHIJ'.includes(b)&&!/desc|unit|code/i.test(e[3])&&has(k)){
+ if(big(V[k])===null)add(b,'w',e[2]+' / '+e[3]+': not a number.',[k]);else if(n(k)<0&&!(b=='D'&&/^D_(16|8)_/.test(k))&&!/dadj/.test(k))add(b,'w',e[2]+' / '+e[3]+': negative figure.',[k])}}
+for(const i of r(1,10)){const k=s=>'C_'+i+'_'+s,g=n(k('open'))+n(k('reval'))+n(k('add')),nm='Asset item '+i+': ';
+ if(n(k('ded'))>g)add('C','w',nm+'deductions exceed the gross value.',[k('open'),k('add'),k('ded')]);
+ else if(n(k('open'))&&n(k('ded'))>.25*n(k('open')))add('C','c',nm+'over 25% of opening value removed. Ask for sale or disposal proof.',[k('ded')]);
+ if(n(k('dopen'))>n(k('open')))add('C','w',nm+'opening depreciation exceeds opening value.',[k('dopen'),k('open')]);
+ if(n(k('dep'))>g)add('C','w',nm+'year’s depreciation exceeds the asset value.',[k('dep')]);
+ if(i>2&&g>0&&!n(k('dep')))add('C','c',nm+'asset held but no depreciation. Check the asset register.',[k('dep')])}
+for(const i of[1,2,3,5,6]){const o='D_'+i+'_open',c='D_'+i+'_close';if(n(o)&&n(o)===n(c))add('D','c','Stock item '+i+': opening equals closing. Was stock really counted?',[o,c])}
+const loans=n('D_13_close')+n('D_17_close')+n('D_13_open')+n('D_17_open');
+if(loans&&!n('F_10_rs'))add('F','c','Loans are shown but no interest paid. Interest may be left out.',['F_10_rs','D_17_close']);
+if(!loans&&n('F_10_rs'))add('D','c','Interest is paid but no loan is shown. Loans may be left out.',['F_10_rs','D_17_close']);
+let wages=0;for(const i of[1,2,3,5,7,8,9]){const k=s=>'E_'+i+'_'+s;wages+=n(k('wage'));
+ if(n(k('paid'))&&n(k('mfg'))+n(k('non'))>n(k('paid')))add('E','w','Staff item '+i+': man-days worked exceed man-days paid.',[k('mfg'),k('non'),k('paid')])}
+if(wages&&!n('E_12_wage'))add('E','c','Wages shown but no provident or other funds. Ask for EPF/ESI challans.',['E_12_wage']);
+for(const i of[...r(1,11),...r(13,21)]){const q='H_'+i+'_qty',v='H_'+i+'_val';if(!!n(q)!==!!n(v))add('H','w','Input '+i+': '+(n(q)?'quantity without value.':'value without quantity.'),[q,v])}
+let sales=0;for(const i of r(1,11)){const k=s=>'J_'+i+'_'+s,s=n(k('sold')),v=n(k('val'));sales+=v;
+ if(!!s!==!!v)add('J','w','Product '+i+': '+(s?'quantity sold without sale value.':'sale value without quantity sold.'),[k('sold'),k('val')]);
+ if(s>n(k('made'))&&n(k('made'))&&!n('D_6_open'))add('J','c','Product '+i+': sold more than made, with no opening finished stock.',[k('made'),k('sold'),'D_6_open']);
+ if(v&&!n(k('gst')))add('J','c','Product '+i+': no GST on sales. Match with GST returns or confirm exemption.',[k('gst'),k('val')])}
+if(!sales&&(n('H_1_val')||wages))add('J','c','Inputs or wages exist but no sales. Sales may be left out.',['J_1_val']);
+for(const b of'CDEFGHJ'){const m=D.E.filter(e=>e[1]==b&&!/qty|code|mfg|non|paid|made|sold/.test(e[0])&&n(e[0])>=100000),x=m.filter(e=>n(e[0])%100000==0);
+ if(m.length>=5&&x.length/m.length>=.6)add(b,'c',x.length+' of '+m.length+' large figures are round lakhs. They may be estimates, not from the books.',x.map(e=>e[0]))}
+return P}
+function point(p,box){const d=el('div',{className:'sc-p '+p.lv},box);el('b',{textContent:p.lv=='w'?'Needs correction':'Verify with the unit'},d);d.append(p.text);el('div',{},d);
+ for(const k of p.keys.slice(0,4)){const e=D.E.find(e=>e[0]==k);el('button',{type:'button',textContent:'Open '+e[2].slice(0,22)+' / '+e[3].slice(0,14),onclick:()=>jump(k)},d)}}
+function home(){const m=$('m'),P=scrutiny(),w=P.filter(p=>p.lv=='w').length;m.textContent='';
+ el('h2',{textContent:'Scrutiny of this return'},m);
+ el('p',{textContent:!unit()?'Enter the Unit ID to start.':w+' to correct, '+(P.length-w)+' to verify with the unit. A flag is a reason to ask for records, not proof of wrongdoing.'},m);
+ const g=el('div',{className:'sc-grid'},m);
+ for(const b of new Set(D.E.map(e=>e[1]))){const x=D.E.filter(e=>e[1]==b),done=x.filter(e=>String(V[e[0]]??'').trim()).length,q=P.filter(p=>p.b==b),bad=q.filter(p=>p.lv=='w').length;
+  const c=el('div',{className:'sc-b '+(bad?'w':q.length?'c':'')},g);el('h3',{textContent:bname(b)+': '+HEADS[b]},c);
+  el('div',{textContent:done+' of '+x.length+' filled. '+(!done?'Not checked, no data.':q.length?bad+' to correct, '+(q.length-bad)+' to verify.':'No points found by these checks.')},c);
+  if(q.length){const t=el('details',{},c);el('summary',{textContent:'Show scrutiny points'},t);q.forEach(p=>point(p,t))}
+  el('button',{type:'button',textContent:'Open '+bname(b),onclick:()=>{B=b;HOME=false;draw();scrollTo(0,0)}},c)}}
+const drawBlock=draw;
+draw=function(){drawBlock();
+ const nav=$('n');for(const btn of nav.children){const f=btn.onclick;btn.onclick=()=>{HOME=false;f()};if(HOME)btn.className=''}
+ const h=el('button',{type:'button',className:HOME?'on':'',innerHTML:'<b>Scrutiny</b><span>All blocks</span>',onclick:()=>{HOME=true;$('q').value='';$('pe').checked=false;draw()}});nav.prepend(h);
+ if(HOME&&!$('q').value.trim()&&!$('pe').checked)return home();
+ const q=scrutiny().filter(p=>p.b==B);if(q.length){const c=el('details',{className:'sc-b c',open:false});el('summary',{textContent:q.length+' scrutiny points in this block'},c);q.forEach(p=>point(p,c));$('m').querySelector('.block-head').after(c)}};
+const jumpBlock=jump;jump=function(k){HOME=false;jumpBlock(k)};
+for(const id of['q','pe'])$(id).addEventListener('input',()=>draw());
+draw();
+</script>
+<link rel="stylesheet" href="/vikesh.css">
