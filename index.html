@@ -777,6 +777,24 @@ nav::-webkit-scrollbar-thumb,#h::-webkit-scrollbar-thumb,#rvb::-webkit-scrollbar
   background:#0d2e24;border-color:#34d399;color:#6ee7b7;
 }
 
+
+/* ——— Light blue theme ——— */
+html:not([data-theme="dark"]){--navy:#1e4e8c;--navy-mid:#2f6db5;--blue:#2b7de0;--blue-deep:#1c5fb8;--paper:#f3f9ff;--line:#cfe3f8;--line-soft:#e6f1fc;--gold:#5aa9f0;--gold-bright:#8cc6fa;--gold-soft:#eaf5ff;--gold-line:#a9d3f8}
+html:not([data-theme="dark"]) body{background:#f3f9ff}
+html:not([data-theme="dark"]) header{background:linear-gradient(135deg,#dcefff,#c4e2ff);color:#0f3a66;border-color:#a9d3f8}
+html:not([data-theme="dark"]) header :is(h1,b,span,small,label){color:#0f3a66}
+html:not([data-theme="dark"]) header button{background:#fff;color:#1c5fb8;border-color:#a9d3f8}
+html:not([data-theme="dark"]) nav{background:#eaf5ff;border-color:#cfe3f8}
+html:not([data-theme="dark"]) nav button{background:#fff;color:#1e4e8c;border-color:#cfe3f8}
+html:not([data-theme="dark"]) nav button :is(b,span,em){color:inherit}
+#ck{background:#f3f9ff}
+#ck .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+#ck .cards .f{background:#fff;border-color:#cfe3f8;border-left:5px solid #5aa9f0;margin:0}
+#ck .fix{display:block;margin:8px 0;font-size:12px}
+#ck .fix input{width:100%}
+html:not([data-theme="dark"]) #ck{color:#0c1929}
+html[data-theme="dark"] #ck,html[data-theme="dark"] #ck .f{background:#0f1c30;color:#e6f1fc}
+#ckb{position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:50;padding:12px 18px;border-radius:24px;border:1px solid #a9d3f8;background:#dcefff;color:#0f3a66;font-weight:700}
 </style><script>
 (function(){try{var t=localStorage.getItem('asi:theme');if(!t)t=(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.setAttribute('data-theme',t)}catch(e){}})();
 </script><header><b>ASI 2025-26 <span class="sub">Annual Survey of Industries · Schedule entry</span></b> <input id="u" placeholder="Unit ID (DSL/PSL)" size="14"> <span id="s"></span> <button type="button" id="themeBtn" title="Toggle dark mode" aria-label="Toggle dark mode">🌙</button><div id="pg" hidden><progress id="pb" max="100" style="width:100%;height:14px"></progress><div id="pt"></div></div><div id="t"><input id="q" type="search" placeholder="Search item" size="12">
@@ -1322,6 +1340,17 @@ for(const i of [...span(1,10),12])if(num(g('C',i,'Net closing'))<0)flag('c'+i,'B
 for(const[k,a]of Object.entries(V._sub||{})){const on=a.filter(x=>x.on),e=D.E.find(e=>e[0]==k);if(e&&on.length&&big(V[k])!==big(exact(on.map(x=>x.v))))flag('s'+k,bname(e[1])+' '+e[2]+' / '+e[3]+': box differs from its entries.')}
 if(QUEUE.length)flag('queue',QUEUE.length+' scanned figures are still unverified.');
 return{profit,output,input,gva,missing,list}}
+// Boxes that can put each finding right
+function fixKeys(id){const has=k=>D.E.some(e=>e[0]==k),filled=re=>D.E.filter(e=>re.test(e[0])&&String(V[e[0]]??'')!=='').map(e=>e[0]);let m;
+if(id[0]=='s'&&has(id.slice(1)))return[id.slice(1)];
+if(id[0]=='d'&&has(id.slice(1)))return[id.slice(1),id.slice(1).replace(/_open$/,'_close')];
+if(id.startsWith('wc'))return filled(/^D_(8|9|10|12|13|14)_/);
+if(m=id.match(/^e(\d+)$/))return['E_'+m[1]+'_wage','E_'+m[1]+'_paid'].filter(has);
+if(m=id.match(/^c(\d+)$/))return D.E.filter(e=>e[0].startsWith('C_'+m[1]+'_')).map(e=>e[0]);
+return({bonus:['E_11_wage'],resale:['G_11_rs','F_11_rs'],g5:['G_11_rs','F_11_rs'],g7:['D_5_open','D_5_close'],distr:filled(/^J_\d+_(gst|tax|dist|val)$/),ratio:filled(/^([FG]_\d+_rs|[HIJ]_\d+_val)$/),gva:filled(/^([FG]_\d+_rs|[HIJ]_\d+_val)$/)}[id]||[]).filter(has)}
+function correct(k,val){val=val.replace(/,/g,'').trim();if(val&&isNaN(Number(val)))return say('Enter a number');
+if(V._sub?.[k]){V._sub[k]=V._sub[k].map(x=>({...x,on:false})).filter(x=>x.l!='Corrected in checks');if(val)V._sub[k].push({l:'Corrected in checks',v:Number(val),on:true})}
+save(k,val);if(V._sub?.[k])keep();draw();const at=$('ck').scrollTop;checks();$('ck').scrollTop=at}
 function checks(){if(!unit())return say('Enter Unit ID first');$('ck')?.remove();
 const ck=el('div',{id:'ck'},document.body),bar=el('div',{className:'rvbar'},ck);bar.style.top='0';el('button',{textContent:'Close',onclick:()=>ck.remove()},bar);
 const a=analyse(),money=n=>'₹'+inr(dec(n));V._note=V._note||{};
@@ -1333,7 +1362,11 @@ else{const d=a.profit-p,ok=(d<0n?-d:d)<=1000000000n;t+='\n'+(ok?'MATCH':'MISMATC
 pl.onchange=()=>{V._pl=pl.value.trim();V._plsrc='';saveChecks();compare()};compare();
 const remark=(box,id,ph)=>{const t=el('textarea',{rows:2,placeholder:ph,value:V._note[id]?.r||''},box);t.onchange=()=>{V._note[id]={...V._note[id],r:t.value.trim()};saveChecks()}};
 el('h2',{textContent:'Inconsistencies found ('+a.list.length+')'},ck);if(!a.list.length)el('div',{textContent:'None found by these checks in the data entered so far.'},ck);
-for(const f of a.list){const d=el('div',{className:'f',textContent:f.text},ck);remark(d,f.id,'Unit’s reason / observer’s remark');const t=d.lastChild;t.addEventListener('change',()=>{V._note[f.id].t=f.text;saveChecks()})}
+const grid=el('div',{className:'cards'},ck);
+for(const f of a.list){const d=el('div',{className:'f',textContent:f.text},grid);const keys=fixKeys(f.id);
+if(keys.length){const box=el('details',{},d);el('summary',{textContent:'Correct the figures ('+keys.length+')'},box);
+for(const k of keys){const e=D.E.find(e=>e[0]==k),lab=el('label',{className:'fix',textContent:bname(e[1])+' · '+e[2]+' / '+e[3]},box),i=el('input',{inputMode:'decimal',value:V[k]??''},lab);i.onchange=()=>correct(k,i.value)}}
+else el('small',{textContent:' Correct this in the schedule or Review.'},d);remark(d,f.id,'Unit’s reason / observer’s remark');const t=d.lastChild;t.addEventListener('change',()=>{V._note[f.id].t=f.text;saveChecks()})}
 el('h2',{textContent:'Doubtful entries marked by observer'},ck);
 for(const[id,n]of Object.entries(V._note))if(id.startsWith('m_')&&n){const d=el('div',{className:'f',textContent:n.t},ck);remark(d,id,'Remark');el('button',{textContent:'Remove',onclick:()=>{delete V._note[id];saveChecks();checks()}},d)}
 const sel=el('select',{},ck);el('option',{value:'',textContent:'Choose a filled entry to mark…'},sel);
@@ -1341,4 +1374,5 @@ for(const e of D.E)if(String(V[e[0]]??'').trim())el('option',{value:e[0],textCon
 const why=el('textarea',{rows:2,placeholder:'Why is it doubtful? What did the unit say?'},ck);
 el('button',{textContent:'Mark as doubtful',onclick:()=>{if(!sel.value||!why.value.trim())return;V._note['m_'+sel.value]={t:sel.selectedOptions[0].textContent,r:why.value.trim()};saveChecks();checks()}},ck)}
 el('button',{textContent:'Checks and doubtful entries',onclick:checks},$('t'));
+el('button',{id:'ckb',type:'button',textContent:'✓ Checks',onclick:checks},document.body);
 </script>
