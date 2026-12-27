@@ -1048,7 +1048,7 @@ return c.map(r=>{if(n>0&&r.length>n)r.splice(n,1);else{const v=r.slice(1).filter
 if(v.length>=3&&/^\d{1,2}$/.test(v[0])&&v.slice(1).every(x=>/[.,]\d|^-$/.test(x)))r.splice(r.indexOf(v[0],1),1)}return r.join(' | ')})}
 function match(label){const k=find(label);return k&&fits(k,label)?k:null}
 function find(label){const l=words(label);if(!l.length)return null;const memo=JSON.parse(ls.get('asi:map')||'{}')[label];if(memo)return memo;
-const py=PY[label]&&boxOf(PY[label].id);if(py)return py;
+const d=PY[label+'|'+PYPAGE];if(d&&!d.id)return null;const py=d&&boxOf(d.id);if(py)return py;
 const r=byRules(label);if(r)return r;
 let hit=BOXES().filter(e=>{const w=words(e[2]);return w.length&&w.every(x=>l.includes(x))});
 if(!hit.length&&l.length>1){const p=label.toLowerCase().trim();hit=BOXES().filter(e=>String(D.G[e[5]]).toLowerCase().includes(p))}
@@ -1062,7 +1062,7 @@ const typed=!a.length&&V[k];a.push({l,v,on:!typed});if(a[a.length-1].on)total(k)
 function put(k,l,cur,prev){addSub(k,l,cur);const o=k.replace(/_[^_]+$/,''),op=D.E.find(e=>e[0].startsWith(o+'_')&&e[3]=='Opening');
 if(prev!==undefined&&op&&D.E.find(e=>e[0]==k)[3]=='Closing')addSub(op[0],l,prev)}
 // Python on the portal server reads the Firebase instructions and picks the item
-let PY={};
+let PY={},PYPAGE=0;
 async function pyPlace(j){PY={};try{const r=await fetch('place',{method:'POST',body:JSON.stringify(j)});if(r.ok)PY=await r.json();else say('Python placing failed; using the page rules')}catch(e){say('Python server not reached; using the page rules')}}
 function checkFile(blocks,file){OPEN=[];
 LAKH=/in\s+(lakh|lac|lnkh|inkh)/i.test(blocks.map(b=>(b.text||'')+(b.table_body||'')).join(' '));
@@ -1076,7 +1076,7 @@ for(const t of tables)for(const line of t.r){const c=line.split(' | ');if(c.leng
 const at=/^\d{6,8}$/.test(c[0])?2:1,label=c.slice(0,at).join(' '),nums=c.slice(at).map(x=>x.trim()=='-'?0:amt(x)).filter(x=>!isNaN(x));
 if(!/[a-z]/i.test(label)||/^(total|opening balance|balance as|particulars)/i.test(label))continue;
 if(label.length>60||!nums.length){if(/\d,\d{3}/.test(line))review++;continue}
-const x={l:label+' (page '+t.p+')',label,cur:nums[0],prev:nums[1]},rule=excluded(label),k=rule?null:match(label);
+const x={l:label+' (page '+t.p+')',label,cur:nums[0],prev:nums[1]},rule=excluded(label),k=rule?null:(PYPAGE=t.p,match(label));
 if(!x.cur&&!x.prev)continue;
 if(/(profit|loss).*before.*tax/i.test(label)){V._pl=String(times(x.cur,LAKH?100000:1));V._plsrc=x.l;saveChecks();continue}
 if(rule){SKIPPED.push(x.l+': '+rule.name);continue}

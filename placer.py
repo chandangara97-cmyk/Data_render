@@ -21,42 +21,77 @@ def norm(text):
     return ' '.join(re.sub(r'ies$', 'y', re.sub(r'([^s])s$', r'\1', w)) for w in words)
 
 
-def labels(blocks):
+HEADINGS = [('liability', r'liabilit|borrowing|payable'), ('asset', r'asset|receivable|inventor|loans (and|&) advances|cash and'),
+            ('income', r'revenue|income(?! tax)'), ('expense', r'expense|cost of|consumed|purchases')]
+AMOUNT = re.compile(r'\d,\d|\d\.\d\d')
+
+
+def heading(text, current):
+    for side, pattern in HEADINGS:
+        if re.search(pattern, text, re.I):
+            return side
+    return current
+
+
+def lines(blocks):
+    """Yield (label, page, side), taking the side from the last heading above the line."""
+    side = ''
     for block in blocks:
-        for row in re.findall(r'<tr>(.*?)</tr>', block.get('table_body') or '', re.S):
+        page = block.get('page_idx', 0) + 1
+        if not block.get('table_body'):
+            text = block.get('text') or ''
+            if len(text) < 90:
+                side = heading(text, side)
+            continue
+        for row in re.findall(r'<tr>(.*?)</tr>', block['table_body'], re.S):
             cells = [html.unescape(c).strip() for c in re.findall(r'<td[^>]*>(.*?)</td>', row, re.S)]
-            if cells:
-                yield ' '.join(cells[:2]) if re.fullmatch(r'\d{6,8}', cells[0]) else cells[0]
+            if not cells:
+                continue
+            if not any(AMOUNT.search(c) for c in cells[1:]):
+                side = heading(cells[0], side)
+                continue
+            label = ' '.join(cells[:2]) if re.fullmatch(r'\d{6,8}', cells[0]) else cells[0]
+            yield label, page, side
+
+
+def allowed(item_side, line_side, label):
+    if not line_side or item_side == line_side:
+        return True
+    # stock figures appear among the expenses of the profit and loss account
+    return item_side == 'asset' and line_side == 'expense' and 'stock' in label.lower()
 
 
 def place(blocks):
-    """Return {line label: {id, why}} for lines with exactly one answer."""
+    """Return {"label|page": {id, why}}. An empty id sends the line to review."""
     items = get('items')
-    words = {}
-    local = json.loads(Path(__file__).with_name('synonyms.json').read_text(encoding='utf-8'))
-    for source in (local, get('synonyms')):
+    folder = Path(__file__).parent
+    rules = json.loads((folder / 'rules.json').read_text(encoding='utf-8'))
+    words = {norm(w): item for item, rule in rules.items() for w in rule['words']}
+    # words added from the page override the built-in ones
+    added = json.loads((folder / 'synonyms.json').read_text(encoding='utf-8'))
+    for source in (added, get('synonyms')):
         for item, names in source.items():
             for name in (names.values() if isinstance(names, dict) else names):
-                words[norm(name)] = item
-    rules = []
+                words.setdefault(norm(name), item)
+    patterns = []
     for item, data in items.items():
         for rule in data.get('placement') or []:
             if rule and rule.get('match'):
                 try:
-                    rules.append((rule.get('order', 99), re.compile(rule['match'], re.I), item))
+                    patterns.append((rule.get('order', 99), re.compile(rule['match'], re.I), item))
                 except re.error:
                     print('Bad placement pattern for', item)
     out = {}
-    for label in set(labels(blocks)):
-        key = norm(label)
-        if not key:
+    for label, page, side in lines(blocks):
+        item, why = words.get(norm(label)), 'word rule'
+        if not item:
+            hits = [(order, i) for order, pattern, i in patterns if pattern.search(label)]
+            best = {i for order, i in hits if order == min(h[0] for h in hits)}
+            item, why = (best.pop(), 'instruction pattern') if len(best) == 1 else (None, '')
+        if not item:
             continue
-        if key in words:
-            out[label] = {'id': words[key], 'why': 'word list'}
-            continue
-        hits = [(order, item) for order, pattern, item in rules if pattern.search(label)]
-        if hits:
-            best = {item for order, item in hits if order == min(h[0] for h in hits)}
-            if len(best) == 1:
-                out[label] = {'id': best.pop(), 'why': 'instruction pattern'}
+        kind = rules.get(item, {}).get('side') or ('income' if item[0] in 'GJ' else 'expense' if item[0] in 'EFH' else '')
+        if kind and not allowed(kind, side, label):
+            item, why = '', f'{side} line, but the rule is for {kind}'
+        out[f'{label}|{page}'] = {'id': item, 'why': why}
     return out

@@ -1,0 +1,390 @@
+{
+ "D_1": {
+  "side": "asset",
+  "words": [
+   "stock of raw material",
+   "closing stock raw material",
+   "raw material stock",
+   "rm stock",
+   "stock in hand raw material",
+   "packing material stock",
+   "stock of packing material",
+   "raw material"
+  ]
+ },
+ "D_2": {
+  "side": "asset",
+  "words": [
+   "stock of fuel",
+   "fuel stock",
+   "stock of oil and lubricants",
+   "furnace oil stock"
+  ]
+ },
+ "D_3": {
+  "side": "asset",
+  "words": [
+   "stores and spares",
+   "stock of stores",
+   "consumable stock",
+   "stock of consumables",
+   "loose tools",
+   "tools and spares"
+  ]
+ },
+ "D_5": {
+  "side": "asset",
+  "words": [
+   "work in process",
+   "wip",
+   "stock in process",
+   "stock of wip",
+   "semi finished stock"
+  ]
+ },
+ "D_6": {
+  "side": "asset",
+  "words": [
+   "stock of finished goods",
+   "finished stock",
+   "closing stock finished goods",
+   "stock in trade"
+  ]
+ },
+ "D_8": {
+  "side": "asset",
+  "words": [
+   "cash in hand",
+   "cash on hand",
+   "cash balance",
+   "bank balances",
+   "balances with banks",
+   "cash and cash equivalents",
+   "balance in current account",
+   "petty cash",
+   "imprest cash"
+  ]
+ },
+ "D_9": {
+  "side": "asset",
+  "words": [
+   "trade receivables",
+   "accounts receivable",
+   "book debts",
+   "debtors",
+   "receivables from customers",
+   "bills receivable"
+  ]
+ },
+ "D_10": {
+  "side": "asset",
+  "words": [
+   "advance to suppliers",
+   "advances recoverable",
+   "prepaid expenses",
+   "gst input credit",
+   "input tax credit",
+   "tds receivable",
+   "advance tax",
+   "security deposits",
+   "balance with revenue authorities",
+   "accrued interest",
+   "staff advance",
+   "short term loans and advances",
+   "interest accrued on fdr"
+  ]
+ },
+ "D_12": {
+  "side": "liability",
+  "words": [
+   "trade payables",
+   "accounts payable",
+   "creditors for goods",
+   "creditors",
+   "payable to suppliers",
+   "due to msme",
+   "creditors for material"
+  ]
+ },
+ "D_13": {
+  "side": "liability",
+  "words": [
+   "cc limit",
+   "od limit",
+   "bank overdraft",
+   "working capital loan",
+   "cash credit limit",
+   "bank od",
+   "packing credit",
+   "short term borrowings"
+  ]
+ },
+ "D_14": {
+  "side": "liability",
+  "words": [
+   "expenses payable",
+   "salary payable",
+   "wages payable",
+   "audit fee payable",
+   "gst payable",
+   "tds payable",
+   "advance from customers",
+   "outstanding liabilities",
+   "statutory dues",
+   "provision for expenses",
+   "electricity payable",
+   "bills payable",
+   "other current liabilities",
+   "short term provisions",
+   "salary and wages payable",
+   "esic payable",
+   "director remuneration payable",
+   "provident fund payable",
+   "professional charges payable",
+   "water and electricity payable",
+   "job work exp payable",
+   "imprest payable"
+  ]
+ },
+ "D_17": {
+  "side": "liability",
+  "words": [
+   "term loan",
+   "secured loans",
+   "unsecured loans",
+   "long term borrowings",
+   "vehicle loan",
+   "loan from directors",
+   "debentures",
+   "machinery loan"
+  ]
+ },
+ "E_11": {
+  "side": "expense",
+  "words": [
+   "staff bonus",
+   "bonus to workers",
+   "ex gratia",
+   "diwali bonus"
+  ]
+ },
+ "E_12": {
+  "side": "expense",
+  "words": [
+   "employer contribution to pf",
+   "epf contribution",
+   "esi contribution",
+   "esic expenses",
+   "gratuity expenses",
+   "employer pf share",
+   "labour welfare fund"
+  ]
+ },
+ "E_13": {
+  "side": "expense",
+  "words": [
+   "staff refreshment",
+   "tea and refreshment",
+   "staff lunch",
+   "medical reimbursement",
+   "safety shoes",
+   "workers accommodation",
+   "staff insurance"
+  ]
+ },
+ "F_1": {
+  "side": "expense",
+  "words": [
+   "job work charges",
+   "job work expenses",
+   "processing charges paid",
+   "labour job charges",
+   "outsourced processing"
+  ]
+ },
+ "F_2i": {
+  "side": "expense",
+  "words": [
+   "building maintenance",
+   "repair of factory building",
+   "civil maintenance"
+  ]
+ },
+ "F_2ii": {
+  "side": "expense",
+  "words": [
+   "machinery repair",
+   "repair and maintenance plant and machinery",
+   "vehicle repair",
+   "vehicle maintenance",
+   "computer maintenance",
+   "amc charges",
+   "electrical repair",
+   "general repair",
+   "repairs and maintenance",
+   "vehicle running and maintenance expenses"
+  ]
+ },
+ "F_3": {
+  "side": "expense",
+  "words": [
+   "audit fee",
+   "auditor remuneration",
+   "legal and professional charges",
+   "legal expenses",
+   "consultancy charges",
+   "telephone expenses",
+   "telephone and internet",
+   "mobile expenses",
+   "internet charges",
+   "printing and stationery",
+   "postage and courier",
+   "travelling expenses",
+   "conveyance expenses",
+   "office expenses",
+   "miscellaneous expenses",
+   "advertisement expenses",
+   "business promotion",
+   "publicity expenses",
+   "commission on sales",
+   "brokerage",
+   "security charges",
+   "housekeeping charges",
+   "fees and subscription",
+   "rates and taxes",
+   "testing charges",
+   "software charges",
+   "vehicle running expenses",
+   "bank commission",
+   "travelling and conveyance expenses",
+   "legal charges",
+   "professional fees",
+   "newspaper and periodical",
+   "membership subscription fees",
+   "security service charges"
+  ]
+ },
+ "F_5": {
+  "side": "expense",
+  "words": [
+   "insurance premium",
+   "insurance expenses",
+   "fire insurance",
+   "stock insurance"
+  ]
+ },
+ "F_6": {
+  "side": "expense",
+  "words": [
+   "machine hire charges",
+   "plant hire charges",
+   "equipment rental",
+   "vehicle hire charges"
+  ]
+ },
+ "F_8": {
+  "side": "expense",
+  "words": [
+   "factory rent",
+   "office rent",
+   "godown rent",
+   "shop rent",
+   "warehouse rent"
+  ]
+ },
+ "F_9": {
+  "side": "expense",
+  "words": [
+   "lease rent for land",
+   "land rent",
+   "ground rent"
+  ]
+ },
+ "F_10": {
+  "side": "expense",
+  "words": [
+   "finance cost",
+   "finance charges",
+   "interest on term loan",
+   "interest on cash credit",
+   "interest to bank"
+  ]
+ },
+ "F_12": {
+  "side": "expense",
+  "words": [
+   "freight inward",
+   "carriage inward",
+   "cartage inward",
+   "inward freight"
+  ]
+ },
+ "F_14": {
+  "side": "expense",
+  "words": [
+   "freight outward",
+   "carriage outward",
+   "cartage outward",
+   "outward freight",
+   "delivery charges"
+  ]
+ },
+ "G_1": {
+  "side": "income",
+  "words": [
+   "job work income",
+   "job work receipts",
+   "processing charges received",
+   "conversion charges received"
+  ]
+ },
+ "G_2": {
+  "side": "income",
+  "words": [
+   "service income",
+   "consultancy income",
+   "commission received"
+  ]
+ },
+ "G_6": {
+  "side": "income",
+  "words": [
+   "machine hire income",
+   "equipment rental income"
+  ]
+ },
+ "G_8": {
+  "side": "income",
+  "words": [
+   "rental income from building",
+   "building rent received"
+  ]
+ },
+ "G_9": {
+  "side": "income",
+  "words": [
+   "royalty received",
+   "land rent received"
+  ]
+ },
+ "G_10": {
+  "side": "income",
+  "words": [
+   "interest income",
+   "interest on fdr",
+   "interest on fixed deposit",
+   "interest on security deposit",
+   "bank interest received"
+  ]
+ },
+ "G_12": {
+  "side": "income",
+  "words": [
+   "subsidy received",
+   "government grant",
+   "transport subsidy",
+   "interest subsidy",
+   "power subsidy"
+  ]
+ }
+}
