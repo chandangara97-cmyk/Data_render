@@ -114,6 +114,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, file.read_bytes(), 'text/css' if path.endswith('.css') else 'text/javascript')
         if self.path == '/':
             return self.send(200, PAGE.read_bytes(), 'text/html')
+        if path == '/schedule.js':
+            return self.send(200, PAGE.with_name('schedule.js').read_bytes(), 'text/javascript')
         if self.path == '/hr_data.html':
             return self.send(200, PAGE.with_name('hr_data.html').read_bytes(), 'text/html')
         if self.path.split('?')[0] == '/synonyms.json':

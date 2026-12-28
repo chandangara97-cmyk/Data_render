@@ -1032,7 +1032,9 @@ let SYN={};
 const norm=s=>s.toLowerCase().replace(/&/g,' and ').replace(/\ba\/c\b|\bexp\b\.?/g,' ').replace(/[^a-z ]/g,' ').split(/\s+/).filter(w=>w.length>1&&!['and','the','of','to','on','for','from','with','expense','expenses','account'].includes(w)).map(w=>w.replace(/ies$/,'y').replace(/([^s])s$/,'$1')).join(' ');
 let ITEMS={},NON=[],SCANS=[],SKIPPED=[];
 const DB='/db/';
-const getDB=async p=>{const r=await fetch(DB+p+'.json');if(!r.ok)throw Error(r.status);return await r.json()||{}};
+// Without the Python server (GitHub Pages) the rules are read from db_rules.json
+let FILE;const getDB=async p=>{try{const r=await fetch(DB+p+'.json');if(r.ok)return await r.json()||{}}catch(e){}
+FILE=FILE||fetch('db_rules.json').then(r=>{if(!r.ok)throw Error(r.status);return r.json()}).catch(e=>{FILE=null;throw e});return(await FILE)[p]||{}};
 // Instruction rules: always show whether they loaded
 let INS='Instructions: loading from Local database…',RULES;
 function insShow(){const d=document.getElementById('ins');if(d){d.textContent=INS;d.style.color=/NOT/.test(INS)?'#b3261e':'#1f7a4d'}}
@@ -1547,3 +1549,4 @@ for(const id of['q','pe'])$(id).addEventListener('input',()=>draw());
 draw();
 </script>
 <link rel="stylesheet" href="/vikesh.css">
+<script src="schedule.js"></script>
