@@ -74,3 +74,11 @@ Local mode processes uploaded files on the machine running this app. Do not conf
 - OCR and table recognition are probabilistic. Always review extracted financial figures against the original pages.
 - A multi-page table may still require manual checking, especially when headings repeat or rows continue without labels.
 - This scanner produces structured text/table blocks. The ASI portal's item matching, current-year column selection, and note-total reconciliation are separate downstream checks; successful OCR does not prove an item was mapped correctly.
+
+
+## Refinements in this build
+
+- The scan endpoint submits the complete PDF to MinerU in one parse operation instead of reinitializing MinerU for each page. Original page indices and table cells are retained for downstream recognition.
+- The ASI live-entry review now detects two reporting-date columns (for example, 31.03.2026 and 31.03.2025) and displays the date beside each candidate value. For paired values, the reviewer must select which reporting date to insert; the app no longer silently takes the first numeric column.
+- Opening/Closing column labels are also retained as reporting-period labels when a source uses those headings rather than calendar dates.
+- Run `python -m py_compile *.py` to check Python syntax before deployment.

@@ -133,31 +133,37 @@ async function scan(file){
 }
 function review(blocks,items,non){
  const lakh=/in\s+(lakh|lac)/i.test(blocks.map(b=>(b.text||'')+(b.table_body||'')).join(' '));
- const found=[],left=[];
+ const found=[],left=[];let dateHeaders=[];
+ const dateText=x=>{const s=String(x||'').trim();return /\b(?:\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}-\d{2}-\d{2})\b/.test(s)?s:''};
  for(const b of blocks){
   if(!b.table_body)continue;
   const c=[...new DOMParser().parseFromString(b.table_body,'text/html').querySelectorAll('td')].map(x=>x.textContent.trim());
+  if(!c.length)continue;
+  const dates=c.map(dateText).filter(Boolean);
+  const semanticDates=c.slice(1).filter(x=>/^(opening|closing|current|previous)(\s|$)/i.test(x));
+  if(dates.length>=2){dateHeaders=dates;continue;}
+  if(semanticDates.length>=2 && /^(item|particulars|description)/i.test(c[0])){dateHeaders=semanticDates;continue;}
   const at=/^\d{6,8}$/.test(c[0])?2:1,label=c.slice(0,at).join(' ');
-  let nums=c.slice(at).filter(x=>amount(x)!==null||x==='-');
-  if(nums.length>2&&/^\d{1,2}$/.test(nums[0]))nums=nums.slice(1);
-  const v=nums.length?amount(nums[0])||0:0;
-  if(!v||!/[a-z]/i.test(label)||/^total/i.test(label))continue;
-  const page=b.page_idx+1;
-  const rule=non.find(n=>{try{return new RegExp(n.match,'i').test(label)}catch(e){return false}});
-  const hit=rule?null:place(label,items);
-  if(hit)found.push({label,page,v:lakh?Math.round(v*1e7)/100:v,r:hit[0],why:hit[1]});
-  else left.push(label+' (page '+page+'): '+nums[0]+(rule?' – left out: '+rule.name:' – no item matched'));
+  const raw=c.slice(at).filter(x=>amount(x)!==null||x==='-');
+  if(!/[a-z]/i.test(label)||/^total/i.test(label)||!raw.length)continue;
+  const nums=raw.map(x=>x==='-'?0:amount(x));
+  if(nums.every(v=>v===null))continue;
+  const page=b.page_idx+1,rule=non.find(n=>{try{return new RegExp(n.match,'i').test(label)}catch(e){return false}}),hit=rule?null:place(label,items);
+  if(hit){
+   const values=nums.map((v,i)=>({date:dateHeaders[i]||`Column ${i+1}`,value:lakh?Math.round((v||0)*1e7)/100:(v||0)}));
+   found.push({label,page,values,r:hit[0],why:hit[1]});
+  }else left.push(label+' (page '+page+'): '+raw.join(' / ')+(rule?' – left out: '+rule.name:' – no item matched'));
  }
  const box=$('sr');
- box.innerHTML=found.map((f,i)=>`<label style="display:block"><input type="checkbox" data-i="${i}" ${f.r.value?'':'checked'}> ${esc(f.label)} (page ${f.page}): <b>${f.v}</b> → Block ${f.r.block} item ${f.r.no} <i>by ${f.why}${f.r.value?', already has '+esc(f.r.value):''}</i></label>`).join('')
-  +(found.length?'<button id="sa">Fill ticked entries</button>':'')
+ box.innerHTML=found.map((f,i)=>`<div style="display:grid;grid-template-columns:minmax(220px,1.5fr) minmax(150px,1fr);gap:8px;align-items:center;border-bottom:1px solid #d5dde4;padding:8px 0"><label><input type="checkbox" data-i="${i}" checked> <b>${esc(f.label)}</b><small style="display:block;color:#637383">Page ${f.page} → Block ${f.r.block}, item ${f.r.no} · ${esc(f.why)}</small></label><div>${f.values.length>1?`<label style="font-size:11px;color:#637383">Choose reporting date</label><select data-date="${i}" style="width:100%;padding:6px">${f.values.map((v,j)=>`<option value="${j}">${esc(v.date)} · ${v.value.toLocaleString('en-IN')}</option>`).join('')}</select>`:`<b>${f.values[0].value.toLocaleString('en-IN')}</b><small style="display:block;color:#637383">${esc(f.values[0].date)}</small>`}</div></div>`).join('')
+  +(found.length?'<button id="sa">Fill selected figures</button>':'')
   +(left.length?`<details><summary>${left.length} not placed</summary>${left.map(x=>'<div>'+esc(x)+'</div>').join('')}</details>`:'');
- say(found.length+' figures ready to check'+(lakh?' (converted from lakh to rupees)':''));
+ say(found.length+' figures ready to check'+(dateHeaders.length?' · reporting dates: '+dateHeaders.join(' / '):' · date headers not detected')+(lakh?' · converted from lakh to rupees':''));
  if(found.length)$('sa').onclick=()=>{
-  const sum=new Map();
-  box.querySelectorAll('input:checked').forEach(c=>{const f=found[c.dataset.i];sum.set(f.r,(sum.get(f.r)||0)+Math.round(f.v*100))});
+  const selected=[...box.querySelectorAll('input[data-i]:checked')],sum=new Map();
+  selected.forEach(c=>{const f=found[Number(c.dataset.i)],pick=box.querySelector(`select[data-date="${c.dataset.i}"]`),v=f.values[pick?Number(pick.value):0].value;sum.set(f.r,(sum.get(f.r)||0)+Math.round(v*100));});
   sum.forEach((n,r)=>r.value=String(n/100));
-  renderEntries();updateStatus();box.innerHTML='';say(sum.size+' entries filled');
+  renderEntries();updateStatus();box.innerHTML='';say(sum.size+' entries filled. For rows with two reporting dates, the selected date is shown above and only that date was inserted.');
  };
 }
 $('sf').onchange=async e=>{

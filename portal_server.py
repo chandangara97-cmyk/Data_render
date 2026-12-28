@@ -35,7 +35,7 @@ def allowed_host(header):
 
 
 def scan(source, folder):
-    """Parse the PDF one page at a time so progress shows the current page."""
+    """Parse the complete document in one MinerU job and preserve page/table cells."""
     STATE.update(now='Checking document and preparing pages', done=0, total=0)
     with tempfile.TemporaryDirectory() as normalized_folder:
         normalized = mineru_scan.as_pdf(str(source), '', normalized_folder)
@@ -44,29 +44,15 @@ def scan(source, folder):
         pdf.close()
         if not total:
             raise RuntimeError('The uploaded document contains no pages')
-        # One page per MinerU call, so the loading screen can say which page it is on.
-        STATE.update(total=total)
-        pages = []
-        source_pdf = pypdfium2.PdfDocument(str(normalized))
-        for i in range(total):
-            STATE.update(now=f'Reading page {i + 1} of {total}', done=i)
-            one = os.path.join(normalized_folder, f'page{i + 1}.pdf')
-            single = pypdfium2.PdfDocument.new()
-            single.import_pages(source_pdf, [i])
-            single.save(one)
-            single.close()
-            found = mineru_scan.scan(one)
-            pages.append([row for page in found for row in page])
-        source_pdf.close()
-        STATE['now'] = 'Preparing extracted tables and text'
-        STATE['done'] = total
-    # Convert page rows back to the block format consumed by the existing portal.
+        STATE.update(now=f'Submitting all {total} pages to MinerU', done=0, total=total)
+        # One parse for the entire PDF: avoids model reloads and retains cross-page context.
+        pages = mineru_scan.scan(normalized)
+    STATE.update(now='Preparing extracted tables and text', done=total, total=total)
     blocks = []
     for page_idx, rows in enumerate(pages):
         for row in rows:
             cells = row.get('cells') or []
             if len(cells) > 1:
-                # Existing portal expects MinerU table_body HTML when it detects tables.
                 import html
                 body = '<table><tr>' + ''.join(
                     '<td>' + html.escape(str(cell or '')) + '</td>' for cell in cells
