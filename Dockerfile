@@ -9,5 +9,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 RUN mineru-kit models download --tier standard || echo "models will download on first scan"
 COPY portal_server.py mineru_scan.py hr_reader.py placer.py rules.json synonyms.json hr_data.html index.html asi_live.html localdb.py db_rules.json vikesh.css ./
 COPY vendor ./vendor
-ENV PYTHONUNBUFFERED=1 MINERU_TIER=standard
+# Give APP_PASSWORD when starting the container; the server will not start without it
+ENV PYTHONUNBUFFERED=1 MINERU_TIER=standard HOST=0.0.0.0
 CMD ["python", "portal_server.py"]

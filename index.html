@@ -835,7 +835,10 @@ const BS={},CALC={};
 const src=k=>CALC[k]?"Calculated":k[0]=="A"?"Office":k in BS?"Balance sheet":"From you";
 
 let V={},B=D.E[0][1];
-function getSt(k){return(V._st&&V._st[k])||''}
+// A figure taken from the unit's records (scan, source line or HR file) needs no verification
+function fromRecords(k){if(String(V[k]??'').trim()==='')return false;if((V._src||{})[k])return true;
+const on=((V._sub||{})[k]||[]).filter(s=>s.on);return on.length>0&&on.every(s=>/\(page \d+\)$/.test(s.l))&&big(V[k])===big(exact(on.map(s=>s.v)))}
+function getSt(k){return(V._st&&V._st[k])||(fromRecords(k)?'verify':'')}
 function setSt(k,s){
   V._st=V._st||{};
   if(!s)delete V._st[k];else V._st[k]=s;
@@ -916,7 +919,7 @@ if(num){el('span',{className:'item-no',textContent:(B=='P2'?'II':B)+'.'+num[1]},
   const i=el('input',{type:'text',value:V[k]??'',disabled:!unit(),ariaLabel:item+' '+col,readOnly:!!CALC[k],placeholder:CALC[k]?'Calculated automatically':'Enter value'},line);
   i.dataset.k=k;
   if(CALC[k])el('span',{className:'calc-tag',textContent:'Calculated'},line);
-  el('small',{className:'field-source',textContent:src(k)},cell);
+  el('small',{className:'field-source',textContent:fromRecords(k)?'From records, verified':src(k)},cell);
   const fst=getSt(k),fs=el('div',{className:'field-st'},cell);
   if(fst==='review')cell.classList.add('st-recv');
   if(fst==='verify')cell.classList.add('st-ver');
@@ -938,7 +941,16 @@ const count=el('div',{className:'section-summary',textContent:complete+' of '+sh
 totals();
 if(!unit())say('Enter Unit ID to start');
 }
-async function api(path,opt){const r=await fetch('/db/portal/'+encodeURIComponent(unit())+path+'.json',opt);if(!r.ok)throw Error(r.status);return r.json()}
+// Changes wait in a per-unit queue until the server has them, so old server data never replaces newer entries
+const WAIT={},CHAIN={};
+const waiting=id=>{if(!WAIT[id]){try{WAIT[id]=JSON.parse(ls.get('asi:wait:'+id))||[]}catch(e){WAIT[id]=[]}}return WAIT[id]},hold=id=>ls.set('asi:wait:'+id,JSON.stringify(waiting(id)));
+async function hit(id,path,opt){const r=await fetch('/db/portal/'+encodeURIComponent(id)+path+'.json',opt);if(!r.ok)throw Object.assign(Error(r.status),{status:r.status});return r.json()}
+async function flush(id){const q=waiting(id);while(q.length){const[path,opt]=q[0];try{await hit(id,path,opt)}catch(e){if(e.status==400){q.shift();hold(id)}throw e}q.shift();hold(id)}}
+function api(path,opt){const id=unit(),method=opt?.method,erase=method=='DELETE'&&!path;
+if(method&&!erase){waiting(id).push([path,opt]);hold(id)}
+const run=async()=>{if(erase){const out=await hit(id,path,opt);WAIT[id]=[];hold(id);return out}await flush(id);return method?null:hit(id,path)};
+return CHAIN[id]=(CHAIN[id]||Promise.resolve()).catch(()=>{}).then(run)}
+addEventListener('online',()=>{const id=unit();if(id)CHAIN[id]=(CHAIN[id]||Promise.resolve()).catch(()=>{}).then(()=>flush(id)).catch(()=>{})});
 // Exact decimal arithmetic: values are scaled to whole millionths, so nothing is rounded
 const big=v=>{const m=String(v??'').replace(/,/g,'').trim().match(/^(-?)(\d*)(?:\.(\d*))?$/);if(!m||!(m[2]||m[3]))return null;const n=BigInt(m[2]||0)*1000000n+BigInt((m[3]||'').padEnd(6,'0').slice(0,6));return m[1]?-n:n};
 const dec=n=>{const a=n<0n?-n:n,f=String(a%1000000n).padStart(6,'0').replace(/0+$/,'');return(n<0n?'-':'')+(a/1000000n)+(f?'.'+f:'')};
@@ -1002,12 +1014,12 @@ const s=sum[h[1]]=sum[h[1]]||{names:[],open:0,add:0,ded:0,dopen:0,dep:0,dadj:0};
 for(const h in sum)for(const k of['open','add','ded','dopen','dep','dadj'])if(addSub('C_'+h+'_'+k,sum[h].names.join(' + ')+' (page '+t.p+')',Math.round(sum[h][k]*100)/100))n++}
 return n}
 // Fixed homes for common account lines; '' means never place
-const ROUTE=[[/^fuel$/i,'H_20_val'],[/^electricity (expenses|charges)$/i,'H_16_val'],[/^packing material$/i,'H_14_val'],[/^consumable stores?$/i,'H_21_val'],
+const ROUTE=[[/^sundry creditors, /i,'D_12_close'],[/^fuel$/i,'H_20_val'],[/^electricity (expenses|charges)$/i,'H_16_val'],[/^packing material$/i,'H_14_val'],[/^consumable stores?$/i,'H_21_val'],
 [/^(machine|machinery|plant) (rent|hire)/i,'F_6_rs'],[/^rent$/i,'F_8_rs'],[/^interest (received|income|others)/i,'G_10_rs'],[/^-?\s*from (others|related)|^employee benefits$/i,'']];
 // Capital work in progress: opening, additions, amount capitalised
 function cwipFill(tables){for(const t of tables){if(!t.r.some(l=>/capitali[sz]ed/i.test(l)))continue;let n=0;
-for(const[col,re]of[['open',/^opening/i],['add',/addition/i],['ded',/capitali[sz]ed/i]]){const c=(t.r.find(l=>re.test(l.split(' | ')[0]))||'').split(' | '),v=(c.slice(1).find(x=>/\d/.test(x))||'').replace(/,/g,'').trim();
-if(/^\d+(\.\d+)?$/.test(v)&&addSub('C_12_'+col,c[0]+' (page '+t.p+')',+v))n++}
+for(const[col,re]of[['open',/^opening/i],['add',/addition/i],['ded',/capitali[sz]ed/i]]){const c=(t.r.find(l=>re.test(l.split(' | ')[0]))||'').split(' | '),v=amt(c[amountCols(t.r)[0]]);
+if(v>=0&&addSub('C_12_'+col,c[0]+' (page '+t.p+')',v))n++}
 if(n)return n}return 0}
 function assetFill(tables){const HEAD=[[/^land(?!.*improv)/i,1],[/building/i,3],[/plant|machin|electric|weigh/i,4],[/vehicle|motor|car\b|truck/i,5],[/computer|laptop|printer/i,7],[/software/i,8],[/furniture|office|mobile|cctv|fire|canteen/i,10]];
 const num=x=>/^-?$/.test(x)?0:/^[\d,]+(\.\d+)?$/.test(x)?+x.replace(/,/g,''):NaN;
@@ -1024,7 +1036,12 @@ if(ok)return{sum,skipped}}
 return null}
 // Sub-entries: each scanned line sits under its main item; ticked lines add up to the box
 let OPEN=[];
-const amt=x=>/^\(?\d{1,3}(,\d{2,3})*(\.\d+)?\)?$|^\(?\d+(\.\d+)?\)?$/.test(x)?+x.replace(/[,)]/g,'').replace('(','-'):NaN;
+const amt=x=>{let s=String(x??'').replace(/−/g,'-').replace(/₹|\bRs\b\.?|\bINR\b/gi,'').replace(/\/-\s*$/,'').trim(),neg=false;
+if(/^\(.*\)$/.test(s)){neg=true;s=s.slice(1,-1).trim()}if(s[0]=='-'){neg=true;s=s.slice(1).trim()}
+return /^(\d{1,3}(,\d{2,3})*|\d+)(\.\d+)?$/.test(s)?(neg?-1:1)*Number(s.replace(/,/g,'')):NaN};
+const figure=x=>/^\s*[-–—]\s*$/.test(x??'')?0:amt(x);
+// Columns of one table that hold amounts, so a blank cell never pulls in the next year's figure
+function amountCols(rows){const found=new Set();for(const line of rows){const c=line.split(' | '),at=/^\d{6,8}$/.test(c[0])?2:1;for(let i=at;i<c.length;i++)if(!isNaN(amt(c[i])))found.add(i)}return[...found].sort((a,b)=>a-b)}
 const words=s=>(s.toLowerCase().match(/[a-z]{3,}/g)||[]).filter(w=>!['and','the','for','other','total','items','value','etc','any','own'].includes(w)).map(w=>w.replace(/s$/,''));
 const BOXES=()=>D.E.filter(e=>/^(Rs|Value \(Rs\)|Closing|Wages \(Rs\)|Amount \(Rs\))$/.test(e[3])&&!['A','B','C','H','I','J','P2'].includes(e[1]));
 // Placement rules read from the instruction data in Local database
@@ -1067,8 +1084,8 @@ const flat=v=>v?typeof v=='object'?Object.values(v).map(flat).filter(Boolean).jo
 // Drop the schedule / note number column so it is never read as an amount
 function noteless(rows){const c=rows.map(r=>r.split(' | '));let n=-1;
 for(const r of c.slice(0,3)){n=r.findIndex(x=>/^(sch(edule)?|notes?)\b\.?\s*(no\.?|number)?$/i.test(x.trim()));if(n>0)break}
-return c.map(r=>{if(n>0&&r.length>n)r.splice(n,1);else{const v=r.slice(1).filter(x=>x.trim());
-if(v.length>=3&&/^\d{1,2}$/.test(v[0])&&v.slice(1).every(x=>/[.,]\d|^-$/.test(x)))r.splice(r.indexOf(v[0],1),1)}return r.join(' | ')})}
+if(!(n>0))for(const r of c){const v=r.slice(1).filter(x=>x.trim());if(v.length>=3&&/^\d{1,2}$/.test(v[0])&&v.slice(1).every(x=>/[.,]\d|^-$/.test(x))){n=r.indexOf(v[0],1);break}}
+return c.map(r=>{if(n>0&&r.length>n&&/^\s*(\d{1,2}(\.\d{1,2})?)?\s*$|^(sch|note)/i.test(r[n]))r.splice(n,1);return r.join(' | ')})}
 function match(label){const k=find(label);return k&&fits(k,label)?k:null}
 function find(label){const l=words(label);if(!l.length)return null;const memo=JSON.parse(ls.get('asi:map')||'{}')[label];if(memo)return memo;
 const d=PY[label+'|'+PYPAGE];if(d&&!d.id)return null;const py=d&&boxOf(d.id);if(py)return py;
@@ -1079,8 +1096,8 @@ return hit.length==1?hit[0][0]:null}
 function keep(){ls.set('asi:'+unit(),JSON.stringify(V));api('/_sub',{method:'PUT',body:JSON.stringify(V._sub||{})}).catch(()=>say('Sub-entries kept on this device only'))}
 function total(k){const got=[];for(const s of V._sub[k]){if(!s.seen){s.seen=true;if(s.on&&Math.abs(Number(s.v))>=1000&&got.includes(Number(s.v))){s.on=false;say('Repeated amount left unticked: '+s.l)}}if(s.on)got.push(Number(s.v))}const on=V._sub[k].filter(s=>s.on);save(k,on.length?exact(on.map(s=>s.v)):'')}
 // Scanned figures wait here until the user confirms them
-let PEND=null,QUEUE=[],CUR=null,LAKH=false;
-function addSub(k,l,v){if(PEND){if(PEND.some(x=>x.k==k&&x.l==l&&x.v==v))return false;PEND.push({k,l,v,f:CUR});return true}V._sub=V._sub||{};const a=V._sub[k]=V._sub[k]||[];const same=a.find(s=>s.l==l);
+let PEND=null,QUEUE=[],CUR=null,LAKH=false,MUL=1;
+function addSub(k,l,v){if(PEND){if(PEND.some(x=>x.k==k&&x.l==l&&x.v==v))return false;PEND.push({k,l,v,f:CUR,m:MUL});return true}V._sub=V._sub||{};const a=V._sub[k]=V._sub[k]||[];const same=a.find(s=>s.l==l);
 if(same){if(big(same.v)===big(v))return false;if(!confirm('Attention: value changed\n'+l+'\nOld: '+same.v+'\nNew: '+v+'\nUpdate it?'))return false;same.v=v;if(same.on)total(k);return true}
 const typed=!a.length&&V[k];a.push({l,v,on:!typed});if(a[a.length-1].on)total(k);return true}
 function put(k,l,cur,prev){addSub(k,l,cur);
@@ -1091,31 +1108,48 @@ if(prev!==undefined&&op&&D.E.find(e=>e[0]==k)[3]=='Closing')addSub(op[0],l,prev)
 // Python on the portal server reads the Local database instructions and picks the item
 let PY={},PYPAGE=0;
 async function pyPlace(j){PY={};try{const r=await fetch('place',{method:'POST',body:JSON.stringify(j)});if(r.ok)PY=await r.json();else say('Python placing failed; using the page rules')}catch(e){say('Python server not reached; using the page rules')}}
+// Tables whose numbers are not schedule money: share counts, ratios, related parties and similar notes
+function notMoney(blocks){const no=/shareholder.*(holding|%)|shares held|promo[t]?[oe]r|number of shares|\bratios\b|related part|due from\s*\/\s*to|payment to auditor|contingent liabilit|\bleases?\b|ageing|earning per share|additional information|amount required to be spent/i;
+let title='';return blocks.filter(b=>{if(!b.table_body){title=b.text||'';return true}const rows=b.table_body.split('</tr>'),head=title+' '+rows.slice(0,2).join(' ').replace(/<[^>]+>/g,' ');title='';return !no.test(head)})}
+// The same money shown twice, or a non-current figure offered as current
+function dropRepeats(blocks){const page=x=>Number((x.l.match(/\(page (\d+)\)$/)||[])[1]),name=x=>x.l.replace(/ \(page \d+\)$/,'');
+const text=n=>blocks.filter(b=>b.page_idx+1==n).map(b=>(b.text||'')+' '+(b.table_body||'')).join(' ');
+const longTotal=PEND.some(x=>/long.?term borrowings/i.test(name(x)));
+PEND=PEND.filter(x=>{const l=name(x);let why='';
+if(/^D_[56]_/.test(x.k)&&/work.?.?in.?.?(process|progress).*finished|finished.*work.?.?in.?.?(process|progress)/i.test(l))why='combined stock line; the separate items are used';
+else if(/^D_/.test(x.k)&&/non.?current|security deposit/i.test(l))why='not a current asset';
+else if(/^D_1[37]_/.test(x.k)&&longTotal&&/from directors|from related|term loans? from|vehicle loan/i.test(l)&&/long.?term borrowings/i.test(text(page(x)))&&!/short.?term borrowings/i.test(text(page(x))))why='already inside Long Term Borrowings';
+else if(/employee benefits? expense|finance costs?/i.test(l)&&PEND.some(y=>y!==x&&y.k==x.k&&page(y)!=page(x)))why='statement total; its note lines are used';
+if(why&&!SKIPPED.includes(x.l+': '+why))SKIPPED.push(x.l+': '+why);return !why})}
+// Figures read from the files replace whatever the box held before this upload
+let FRESH=new Set();
 function checkFile(blocks,file){OPEN=[];
-LAKH=/in\s+(lakh|lac|lnkh|inkh)/i.test(blocks.map(b=>(b.text||'')+(b.table_body||'')).join(' '));
-const cf=new Set(blocks.filter(b=>/cash\s*flow\s*statement/i.test((b.text||'')+(b.table_body||''))&&b.page_idx>=0).map(b=>b.page_idx));
-blocks=blocks.filter(b=>!cf.has(b.page_idx));PEND=[];const tables=blocks.filter(b=>b.table_body).map(b=>({p:b.page_idx+1,r:noteless(cells(b.table_body))}));
+LAKH=/(\bin\s+|₹\s*|\brs\b\.?\s*|\binr\s+|\(\s*)(in\s+)?(₹\s*|rs\b\.?\s*|inr\s+)?(lakh|lac|lnkh|inkh)/i.test(blocks.map(b=>(b.text||'')+' '+(b.table_body||'')).join(' '));MUL=LAKH?100000:1;
+const cf=new Set(blocks.filter(b=>/cash\s*flows?\s*(generated\s*)?(from|used\s*in)[^<]{0,40}?(operating|investing|financing)\s*activit/i.test(b.table_body||'')&&b.page_idx>=0).map(b=>b.page_idx));
+blocks=notMoney(blocks.filter(b=>!cf.has(b.page_idx)));PEND=[];const tables=blocks.filter(b=>b.table_body).map(b=>({p:b.page_idx+1,r:noteless(cells(b.table_body))}));
 const assets=classFill(tables);cwipFill(tables);for(let i=tables.length;i--;)if(/less than (1|one|6)\b|more than 3/i.test(tables[i].r.join(' ')))tables.splice(i,1);
 const fa=assetFill(tables.map(t=>t.r));let done=0,review=0;
 if(fa)for(const t of tables)for(const line of t.r){const c=line.split(' | ');if(c.length!=8||/^total/i.test(c[0]))continue;
 const h=Object.keys(fa.sum).find(h=>fa.sum[h].from.includes(c[0]));if(!h)continue;const n=c.slice(2).map(x=>amt(x)||0);
 for(const[col,v]of[['add',n[1]+n[2]],['dep',n[4]]])if(v&&addSub('C_'+h+'_'+col,c[0]+' (page '+t.p+')',v))done++}
-for(const t of tables)for(const line of t.r){const c=line.split(' | ');if(c.length==8)continue;
-const at=/^\d{6,8}$/.test(c[0])?2:1,label=c.slice(0,at).join(' '),nums=c.slice(at).map(x=>x.trim()=='-'?0:amt(x)).filter(x=>!isNaN(x));
+for(const t of tables){const cols=amountCols(t.r);for(const line of t.r){const c=line.split(' | ');if(fa&&c.length==8&&Object.values(fa.sum).some(s=>s.from.includes(c[0])))continue;
+const at=/^\d{6,8}$/.test(c[0])?2:1,label=c.slice(0,at).join(' ').replace(/^.*total outstanding dues of (creditors other than )?/i,(m,o)=>'Sundry creditors, '+(o?'other than ':'')),nums=cols.filter(i=>i>=at).map(i=>figure(c[i])),found=nums.some(x=>!isNaN(x));
 if(!/[a-z]/i.test(label)||/^(total|opening balance|balance as|particulars)/i.test(label))continue;
-if(label.length>60||!nums.length){if(/\d,\d{3}/.test(line))review++;continue}
-const x={l:label+' (page '+t.p+')',label,cur:nums[0],prev:nums[1]},rule=excluded(label),fix=ROUTE.find(r=>r[0].test(label)),k=rule?null:fix?fix[1]:(PYPAGE=t.p,match(label));
+if(label.length>130||!found){if(/\d,\d{3}/.test(line))review++;continue}
+if(isNaN(nums[0])){if(nums.some(v=>v)){review++;SKIPPED.push(label+' (page '+t.p+'): current-year cell is blank or unreadable, enter by hand')}continue}
+const x={l:label+' (page '+t.p+')',label,cur:nums[0],prev:isNaN(nums[1])?undefined:nums[1],m:MUL},rule=excluded(label),fix=ROUTE.find(r=>r[0].test(label)),k=rule?null:fix?fix[1]:(PYPAGE=t.p,match(label));
 if(fix&&!fix[1])continue;
 if(!x.cur&&!x.prev)continue;
 if(/(profit|loss).*before.*tax/i.test(label)){V._pl=String(times(x.cur,LAKH?100000:1));V._plsrc=x.l;saveChecks();continue}
 if(rule){SKIPPED.push(x.l+': '+rule.name);continue}
 const opening=k&&/opening stock/i.test(label)&&D.E.find(e=>e[0]==k.replace(/_[^_]+$/,'_open'));
-if(opening){addSub(opening[0],x.l,x.cur);done++}else if(k){put(k,x.l,x.cur,x.prev);done++}else OPEN.push(x)}
+if(opening){addSub(opening[0],x.l,x.cur);done++}else if(k){put(k,x.l,x.cur,x.prev);done++}else OPEN.push(x)}}
+dropRepeats(blocks);
 const held=[];let entered=0;V._sub=V._sub||{};const hit=new Set();
-for(const x of PEND){const a=V._sub[x.k]||[];if((!a.length&&V[x.k])||excluded(x.l.replace(/ \(page \d+\)$/,''))){held.push(x);continue}
-V._sub[x.k]=[...a.filter(y=>y.l!=x.l),{l:x.l,v:times(x.v,LAKH?100000:1),on:true}];hit.add(x.k);entered++}
+for(const x of PEND){const a=V._sub[x.k]||[];const typed=!FRESH.has(x.k)&&String(V[x.k]??'').trim()!==''&&(!a.length||big(V[x.k])!==big(exact(a.filter(y=>y.on).map(y=>y.v))));if(typed||excluded(x.l.replace(/ \(page \d+\)$/,''))){held.push(x);continue}
+V._sub[x.k]=[...(FRESH.has(x.k)?a:[]).filter(y=>y.l!=x.l),{l:x.l,v:times(x.v,x.m||1),on:true}];FRESH.add(x.k);hit.add(x.k);entered++}
 hit.forEach(total);if(entered)keep();done=entered;
-QUEUE.push(...held,...OPEN.map(x=>({k:'',l:x.l,v:x.cur,f:CUR,label:x.label,hint:suggest(x.label)})));PEND=null;OPEN=[];draw();tray();
+QUEUE.push(...held,...OPEN.map(x=>({k:'',l:x.l,v:x.cur,m:x.m,f:CUR,label:x.label,hint:suggest(x.label)})));PEND=null;OPEN=[];draw();tray();
 return done+' entries placed under items, '+OPEN.length+' to assign, '+review+' merged rows to enter by hand, '+SKIPPED.length+' left out by the instruction rules.'+(fa||assets?'':' Asset table not found or totals differ.')}
 function tray(){let t=$('tray');if(!t){t=document.createElement('details');t.id='tray';t.style.cssText='padding:8px 16px;max-height:40vh;overflow:auto';$('m').before(t)}
 t.textContent='';t.hidden=!OPEN.length&&!SKIPPED.length;el('summary',{textContent:OPEN.length+' to assign, '+SKIPPED.length+' left out (tap)'},t);
@@ -1162,7 +1196,7 @@ async function parts(f){
 }
 $('bf').onchange=async()=>{if(!unit()){say('Enter the Unit ID first, then choose the file');$('bf').value='';return}
 const files=[...$('bf').files],id=unit();$('bf').disabled=true;await RULES;
-popup();QUEUE=[];SKIPPED=[];SCANS=[];LINES=[];ADDED=0;MULT=null;$('dj').disabled=true;$('pg').hidden=true;let lakh=false;const failed=[];
+popup();FRESH=new Set();QUEUE=[];SKIPPED=[];SCANS=[];LINES=[];ADDED=0;MULT=null;$('dj').disabled=true;$('pg').hidden=true;const failed=[];
 const add=(f,x,p)=>{if(/\d/.test(x))LINES.push({x:x.trim(),at:f.name+(p?', page '+p:'')})};
 try{for(const f of files){
 if(!/\.(pdf|jpe?g|png|tiff?|bmp|webp|json)$/i.test(f.name)){const t=await f.text();(t.match(/<table[\s\S]*?<\/table>/gi)||[]).forEach(h=>cells(h).forEach(x=>add(f,x)));t.replace(/<table[\s\S]*?<\/table>/gi,'').split('\n').forEach(x=>add(f,x));continue}
@@ -1172,7 +1206,7 @@ SCANNING='Scanning '+f.name+(part.n?': page '+part.n+' of '+list.length:'');say(
 try{const t=isJson?await f.text():await onePage(part.make?await part.make():part.body,part.n?'p'+part.n+'.pdf':f.name);
 const j=JSON.parse(t);if(!Array.isArray(j))throw Error('not a content list');if(id!==unit())throw Error('the Unit ID changed, scanning stopped');
 if(part.n)j.forEach(b=>b.page_idx=part.n-1);all.push(...j);
-CUR=f;await pyPlace(j);checkFile(j,f.name);lakh=lakh||LAKH;LAKH=lakh;
+CUR=f;await pyPlace(j);checkFile(j,f.name);
 for(const b of j){const pn=b.page_idx>=0?b.page_idx+1:0;(b.table_body?cells(b.table_body):String(b.text||'').split('\n')).forEach(x=>add(f,x,pn))}
 badge()}
 catch(e){failed.push((part.n?'page '+part.n:f.name)+' ('+e.message+')');if(id!==unit()||/server|scanner|Codespace/i.test(e.message))throw e}}
@@ -1220,9 +1254,9 @@ function many(){if($('rv'))return;const id=unit(),ov=el('div',{id:'rv'},document
 const close=m=>{ov.remove();badge();say(m);draw()};
 el('b',{textContent:'Select blocks or items to confirm'},pop);
 el('small',{textContent:'Tap "Show pages" to check an item against its source. Unplaced figures stay in Review.'},pop);
-const u=el('select',{},pop);el('option',{value:100000,textContent:'Sheet is in lakhs'},u);el('option',{value:1,textContent:'Sheet is in rupees'},u);u.value=MULT??(LAKH?100000:1);
+const u=el('select',{},pop);el('option',{value:'',textContent:'Unit as read from each file'},u);el('option',{value:100000,textContent:'Sheet is in lakhs'},u);el('option',{value:1,textContent:'Sheet is in rupees'},u);u.value=MULT??'';
 const groups=[],blocks=[],now=el('small',{});
-const val=x=>times(x.v,u.value),money=v=>'₹'+v.toLocaleString('en-IN');
+const val=x=>times(x.v,u.value||x.m||1),money=v=>'₹'+v.toLocaleString('en-IN');
 const sync=()=>{for(const b of blocks){const n=b.items.filter(g=>g.c.checked).length;b.c.checked=n==b.items.length;b.c.indeterminate=n>0&&n<b.items.length}
 const on=groups.filter(g=>g.c.checked);now.textContent=on.length+' of '+groups.length+' items selected';
 for(const g of groups)g.info.textContent=g.list.map(x=>x.l+': '+money(val(x))).join('\n')+'\nTotal '+'₹'+inr(exact(g.list.map(val)))+(V[g.e[0]]?'. Box now has '+V[g.e[0]]:'')};
@@ -1233,12 +1267,12 @@ const d=el('div',{className:'rvline'},pop),lab=el('label',{},d),g={e,list,c:el('
 g.info=el('small',{},d);g.info.style.whiteSpace='pre-line';g.c.onchange=sync;
 el('button',{textContent:'Show pages',onclick:()=>{jump(e[0]);showPages(page,list)}},d);b.items.push(g);groups.push(g)}
 if(!groups.length)el('div',{textContent:'No placed figures are waiting. Use Review for unplaced ones.'},pop);
-u.onchange=()=>{MULT=+u.value;sync()};pop.append(now);sync();
+u.onchange=()=>{MULT=u.value;sync()};pop.append(now);sync();
 const bar=el('div',{className:'rvbar'},pop);
 el('button',{textContent:'✓ Confirm selected',className:'ok',onclick:()=>{if(id!==unit())return close('Unit ID changed, review stopped');
 const on=groups.filter(g=>g.c.checked);if(!on.length){now.textContent='Tick a block or an item first';return}
-V._sub=V._sub||{};let n=0;for(const g of on){const k=g.e[0],a=(V._sub[k]||[]).filter(y=>!g.list.some(x=>x.l==y.l));for(const x of g.list)a.push({l:x.l,v:val(x),on:true});V._sub[k]=a;total(k);n+=g.list.length;QUEUE=QUEUE.filter(x=>!g.list.includes(x))}
-keep();ADDED+=n;close(n+' figures confirmed, '+QUEUE.length+' waiting')}},bar);
+V._sub=V._sub||{};let n=0,warned=0;for(const g of on){const k=g.e[0],ok=g.list.filter(x=>!warnFor(k,x.label||x.l));warned+=g.list.length-ok.length;if(!ok.length)continue;const a=(V._sub[k]||[]).filter(y=>!ok.some(x=>x.l==y.l));for(const x of ok)a.push({l:x.l,v:val(x),on:true});V._sub[k]=a;total(k);n+=ok.length;QUEUE=QUEUE.filter(x=>!ok.includes(x))}
+keep();ADDED+=n;close(n+' figures confirmed, '+QUEUE.length+' waiting'+(warned?' ('+warned+' with warnings: use Review)':''))}},bar);
 el('button',{textContent:'Close',onclick:()=>close('Nothing more confirmed')},bar)}
 function badge(){rvBtn.hidden=manyBtn.hidden=!QUEUE.length;rvBtn.textContent='Review '+QUEUE.length+' figures'}
 function review(){if($('rv'))return;const id=unit(),ov=el('div',{id:'rv'},document.body),page=el('div',{id:'rvp'},ov),pop=el('div',{id:'rvb'},ov);
@@ -1254,22 +1288,22 @@ const s=el('select',{},pop);el('option',{value:'',textContent:'Choose block and 
 const list=BOXES();const own=D.E.find(e=>e[0]==key);if(own&&!list.includes(own))list.unshift(own);
 for(const e of list)el('option',{value:e[0],textContent:'Block '+e[1]+' · '+e[2]+' / '+e[3]},s);s.value=key||group[0].hint?.k||'';
 if(!key&&group[0].hint)el('small',{textContent:'Suggested from the instructions (matching words: '+group[0].hint.hit.join(', ')+'). Check before confirming.'},pop);
-const u=el('select',{},pop);el('option',{value:100000,textContent:'Sheet is in lakhs'},u);el('option',{value:1,textContent:'Sheet is in rupees'},u);u.value=MULT??(LAKH?100000:1);
+const u=el('select',{},pop);el('option',{value:'',textContent:'Unit as read from each file'},u);el('option',{value:100000,textContent:'Sheet is in lakhs'},u);el('option',{value:1,textContent:'Sheet is in rupees'},u);u.value=MULT??'';
 const rows=group.map(x=>{const d=el('div',{className:'rvline'},pop),lab=el('label',{},d),c=el('input',{type:'checkbox',checked:true},lab);lab.append(' '+x.l);
 el('small',{textContent:'Read from sheet: '+x.v+' · Value to enter (₹):'},d);const i=el('input',{type:'text',inputMode:'decimal'},d);
 i.onfocus=()=>page.querySelector('.rvpg[data-n="'+pageOf(x)+'"]')?.scrollIntoView({block:'start'});return{x,c,i}});
 const now=el('small',{},pop),num=r=>Number(r.i.value.replace(/,/g,''));
 const sum=()=>{const on=rows.filter(r=>r.c.checked);now.textContent=on.length+' of '+rows.length+' lines ticked, total ₹'+inr(exact(on.map(r=>num(r))))+(s.value&&V[s.value]?'. Box now has '+V[s.value]+'.':'')};
-const fill=()=>{rows.forEach(r=>r.i.value=times(r.x.v,u.value));sum()};
+const fill=()=>{rows.forEach(r=>r.i.value=times(r.x.v,u.value||r.x.m||1));sum()};
 const head=()=>{const e=D.E.find(e=>e[0]==s.value);title.textContent=e?bname(e[1])+': '+e[2]+' / '+e[3]:'Not placed yet: choose its block and item'};
-const moved=el('small',{},pop);let sure='';head();if(s.value&&!key){title.textContent='Suggestion, '+title.textContent;jump(s.value)}fill();u.onchange=()=>{MULT=+u.value;fill()};s.onchange=()=>{head();sum();jump(s.value);moved.textContent=s.value?'The line(s) below will be put into this box.':''};rows.forEach(r=>{r.c.onchange=sum;r.i.oninput=sum});showPages(page,group);
+const moved=el('small',{},pop);let sure='';head();if(s.value&&!key){title.textContent='Suggestion, '+title.textContent;jump(s.value)}fill();u.onchange=()=>{MULT=u.value;fill()};s.onchange=()=>{head();sum();jump(s.value);moved.textContent=s.value?'The line(s) below will be put into this box.':''};rows.forEach(r=>{r.c.onchange=sum;r.i.oninput=sum});showPages(page,group);
 // Verify all placed figures, or one block only, with a second tap to confirm
 const blockOf=k=>(D.E.find(e=>e[0]==k)||[])[1];
 const bulk=el('div',{className:'rvline'},pop),pick=el('select',{},bulk),go=el('button',{},bulk);
-const waiting=()=>[...rows.filter(r=>r.c.checked&&s.value).map(r=>({k:s.value,x:r.x,v:num(r),cur:true})),...QUEUE.filter(x=>x.k).map(x=>({k:x.k,x,v:times(x.v,u.value)}))];
+const waiting=()=>[...rows.filter(r=>r.c.checked&&s.value).map(r=>({k:s.value,x:r.x,v:num(r),cur:true})),...QUEUE.filter(x=>x.k).map(x=>({k:x.k,x,v:times(x.v,u.value||x.m||1)}))];
 el('option',{value:'',textContent:'All blocks'},pick);
 for(const b of [...new Set(waiting().map(w=>blockOf(w.k)))].sort())el('option',{value:b,textContent:'Only '+bname(b)},pick);
-const scope=()=>waiting().filter(w=>!warnFor(w.k,w.x.label||w.x.l)&&!pick.value||blockOf(w.k)==pick.value);
+const scope=()=>waiting().filter(w=>!warnFor(w.k,w.x.label||w.x.l)&&(!pick.value||blockOf(w.k)==pick.value));
 let armed=false;const label=()=>{armed=false;go.textContent=(pick.value?'Verify this block':'✓ Verify all')+' ('+scope().length+')'};
 label();pick.onchange=label;[u,s].forEach(x=>x.addEventListener('change',label));rows.forEach(r=>{r.c.addEventListener('change',label);r.i.addEventListener('input',label)});
 go.onclick=()=>{if(id!==unit())return close('Unit ID changed, review stopped');const list=scope();
@@ -1301,7 +1335,7 @@ if(e)ch[e[0]]=c[3];}
 for(const k in ch)if(V[k]&&big(V[k])===big(ch[k]))delete ch[k];
 const n=Object.keys(ch).length;$('imp').value='';
 if(!n||!confirm('Attention: '+n+' new or changed values for unit '+unit()+', '+Object.keys(ch).filter(k=>V[k]).length+' of them replace a filled box. Apply?'))return;
-Object.assign(V,ch);Object.assign(ch,recalc());ls.set('asi:'+unit(),JSON.stringify(V));draw();
+for(const k in ch)if((V._src||{})[k])setSrc(k,null);Object.assign(V,ch);Object.assign(ch,recalc());ls.set('asi:'+unit(),JSON.stringify(V));draw();
 try{await api('',{method:'PATCH',body:JSON.stringify(ch)});say(n+' entries filled')}catch(e){say(n+' entries filled on this device only')}};
 $('x').onclick=()=>{const c=v=>'"'+String(v).replace(/^(?=[=+@])/,"'").replace(/"/g,'""')+'"';
 const t=[['Block','Item','Column','Value']].concat(D.E.map(e=>[e[1],e[2],e[3],V[e[0]]||''])).map(r=>r.map(c).join()).join('\n');
@@ -1406,7 +1440,7 @@ if(m=id.match(/^c(\d+)$/))return D.E.filter(e=>e[0].startsWith('C_'+m[1]+'_')).m
 return({bonus:['E_11_wage'],resale:['G_11_rs','F_11_rs'],g5:['G_11_rs','F_11_rs'],g7:['D_5_open','D_5_close'],distr:filled(/^J_\d+_(gst|tax|dist|val)$/),ratio:filled(/^([FG]_\d+_rs|[HIJ]_\d+_val)$/),gva:filled(/^([FG]_\d+_rs|[HIJ]_\d+_val)$/)}[id]||[]).filter(has)}
 function correct(k,val){val=val.replace(/,/g,'').trim();if(val&&isNaN(Number(val)))return say('Enter a number');
 if(V._sub?.[k]){V._sub[k]=V._sub[k].map(x=>({...x,on:false})).filter(x=>x.l!='Corrected in checks');if(val)V._sub[k].push({l:'Corrected in checks',v:Number(val),on:true})}
-save(k,val);if(V._sub?.[k])keep();draw();const at=$('ck').scrollTop;checks();$('ck').scrollTop=at}
+if((V._src||{})[k])setSrc(k,null);save(k,val);if(V._sub?.[k])keep();draw();const at=$('ck').scrollTop;checks();$('ck').scrollTop=at}
 function checks(){if(!unit())return say('Enter Unit ID first');$('ck')?.remove();
 const ck=el('div',{id:'ck'},document.body),bar=el('div',{className:'rvbar'},ck);bar.style.top='0';el('button',{textContent:'Close',onclick:()=>ck.remove()},bar);
 const a=analyse(),money=n=>'₹'+inr(dec(n));V._note=V._note||{};
@@ -1474,13 +1508,14 @@ if(j.type!='asi-hr')throw Error('this is not a file from the HR page');
 const list=Object.entries(j.boxes).filter(([k,v])=>D.E.some(e=>e[0]==k)&&Number.isFinite(v));
 const text=list.map(([k,v])=>{const e=D.E.find(e=>e[0]==k);return e[2]+' / '+e[3]+': '+v+(V[k]?' (replaces '+V[k]+')':'')}).join('\n');
 if(!list.length||!confirm('Put these into Block E of unit '+id+'?\n\n'+text)||id!==unit())return;
-for(const[k,v]of list){if(V._sub)delete V._sub[k];await save(k,String(v))}
+for(const[k,v]of list){if(V._sub)delete V._sub[k];setSrc(k,'HR data file');await save(k,String(v))}
 keep();draw();say(list.length+' HR figures entered in Block E');return true}
 // HR reader shown inside this page
 function openHr(){const back=el('div',{id:'hr'},document.body);back.style.cssText='position:fixed;inset:0;z-index:999;background:#fff;display:flex;flex-direction:column';
 el('button',{type:'button',textContent:'Close HR data',onclick:()=>back.remove()},back);el('iframe',{src:'hr_data.html'},back).style.cssText='flex:1;border:0;width:100%'}
 window.addEventListener('message',async e=>{if(e.origin!==location.origin||!e.data||e.data.type!='asi-hr')return;try{if(await applyHr(e.data))$('hr')?.remove()}catch(x){alert('Not entered: '+x.message)}});
 el('button',{type:'button',textContent:'HR data',onclick:openHr},$('t'));
+el('button',{type:'button',textContent:'Live schedule view',onclick:()=>open('live','_blank')},$('t'));
 </script><style>
 .sc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
 .sc-b{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--success);border-radius:6px;padding:12px;color:var(--ink)}
@@ -1521,7 +1556,7 @@ for(const b of'CDEFGHJ'){const m=D.E.filter(e=>e[1]==b&&!/qty|code|mfg|non|paid|
 for(const[k,a]of Object.entries(V._sub||{})){const e=D.E.find(e=>e[0]==k),on=a.filter(s=>s.on);if(!e||on.length<2)continue;
  const dup=on.some((s,i)=>Math.abs(s.v)>=1000&&on.findIndex(t=>Number(t.v)==Number(s.v))<i);if(!dup&&e[1]!='D')continue;
  add(e[1],dup?'w':'c',e[2]+' / '+e[3]+': '+(dup?'the same amount is added more than once.':'box is a total of '+on.length+' lines. Check that no total is added with its parts.')+' Box now: '+V[k],[k]);Object.assign(P[P.length-1],{k,dup})}
-return P}
+return P.filter(p=>p.lv!='c'||!p.keys.length||!p.keys.every(fromRecords))}
 function useSubs(k,keepIt){const on=V._sub[k].map(keepIt);V._sub[k].forEach((s,i)=>{s.seen=true;s.on=on[i]});total(k);keep();draw()}
 function point(p,box){const d=el('div',{className:'sc-p '+p.lv},box);el('b',{textContent:p.lv=='w'?'Needs correction':'Verify with the unit'},d);d.append(p.text);el('div',{},d);
  if(p.k){const a=V._sub[p.k];if(p.dup)el('button',{type:'button',textContent:'Count each amount once',onclick:()=>useSubs(p.k,(s,i)=>s.on&&a.findIndex(t=>t.on!==false&&Number(t.v)==Number(s.v))==i)},d);

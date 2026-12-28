@@ -1,6 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HR Data Register</title>
 <script src="/vendor/xlsx.full.min.js"></script>
-<script src="/vendor/pdf.js/3.11.174/pdf.min.js"></script>
 <style>
 body{margin:0;padding:16px;font:15px system-ui,sans-serif;background:#f4f6f3;color:#17261f}
 h1{margin:0 0 4px;font-size:22px}h2{font-size:16px;margin:24px 0 6px}
@@ -101,19 +100,10 @@ col.onchange=()=>box.value=picked()[col.value]||'';col.onchange();
 box.onchange=()=>{const m=picked();if(box.value)m[col.value]=box.value;else delete m[col.value];try{localStorage.setItem('asi:hrmap',JSON.stringify(m))}catch(e){}}}
 function sheetRows(ws){const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:'',blankrows:true,range:'A1:'+XLSX.utils.encode_cell(XLSX.utils.decode_range(ws['!ref']||'A1').e)});
 for(const m of ws['!merges']||[]){const v=rows[m.s.r]?.[m.s.c];for(let r=m.s.r;r<=m.e.r;r++)for(let c=m.s.c;c<=m.e.c;c++)if(rows[r])rows[r][c]=v??''}return rows}
-async function pdfRows(file){pdfjsLib.GlobalWorkerOptions.workerSrc='/vendor/pdf.js/3.11.174/pdf.worker.min.js';
-const doc=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise,pages=[];
-for(let p=1;p<=doc.numPages;p++){const items=(await(await doc.getPage(p)).getTextContent()).items.filter(i=>i.str.trim()),lines=[];
-for(const i of items.sort((a,b)=>b.transform[5]-a.transform[5]||a.transform[4]-b.transform[4])){let l=lines.find(l=>Math.abs(l.y-i.transform[5])<4);if(!l)lines.push(l={y:i.transform[5],i:[]});l.i.push(i)}
-const cells=lines.map(l=>l.i.sort((a,b)=>a.transform[4]-b.transform[4]).reduce((a,i)=>{const x=i.transform[4],z=a[a.length-1];if(z&&x-z.e<5){z.s+=' '+i.str;z.e=x+i.width}else a.push({s:i.str,x,e:x+i.width});return a},[]));
-const cols=[];for(const c of cells.filter(c=>c.length>2).flat().sort((a,b)=>a.x-b.x)){const z=cols[cols.length-1];if(z&&c.x<z.e)z.e=Math.max(z.e,c.e);else cols.push({x:c.x,e:c.e})}
-pages.push(cells.map(line=>{const r=cols.map(()=>'');for(const c of line){let best=0,d=1e9;cols.forEach((k,n)=>{const g=Math.abs((k.x+k.e)/2-(c.x+c.e)/2);if(g<d){d=g;best=n}});r[best]=(r[best]+' '+c.s).trim()}return r}))}
-return pages}
 $('f').onchange=async e=>{$('o').textContent='';WAGES=0;TABLES=[];QN=0;const notes=[];
 for(const file of e.target.files){$('s').textContent='Reading '+file.name+'…';try{let sheets;
 sheets=await pyRows(file);
-if(!sheets&&/\.pdf$/i.test(file.name)){sheets=(await pdfRows(file)).map((r,i)=>['page '+(i+1),r]);if(!sheets.some(x=>split(x[1]).length))sheets=await ocrRows(file)}
-else if(!sheets&&/\.(jpe?g|png)$/i.test(file.name))sheets=await ocrRows(file);
+if(!sheets&&/\.(pdf|jpe?g|png|tiff?|bmp|webp)$/i.test(file.name))sheets=await ocrRows(file);
 else if(!sheets){const csv=/\.csv$/i.test(file.name),wb=XLSX.read(csv?await file.text():await file.arrayBuffer(),{type:csv?'string':'array',cellDates:!csv,raw:csv});sheets=wb.SheetNames.map(n=>[n,sheetRows(wb.Sheets[n])])}
 let n=0;for(const[s,r]of sheets)for(const t of split(r)){render(t,file.name+' · '+s);n++}
 notes.push(file.name+': '+(n?n+' table(s) found':'no table found (a scanned PDF has no readable text)'))}catch(err){notes.push(file.name+': could not be read ('+err.message+')')}}

@@ -9,7 +9,7 @@ TrueScan sends each PDF as a **single document** to MinerU 4.x. It does not spli
 - Hybrid OCR mode (`MINERU_OCR_MODE=auto`) by default. Set `ocr` to force OCR on every page or `txt` to use text-layer extraction only.
 - Full-document parsing in one MinerU call rather than starting the parser separately for each page.
 - Better image normalization, EXIF rotation handling, multi-frame TIFF support, and optional password-unlocking for PDFs when called through Python.
-- Server binds to `0.0.0.0` and uses the platform `PORT`, so it can run behind a hosting proxy.
+- Server binds locally unless `APP_PASSWORD` is set, and uses the platform `PORT`, so it can run behind a hosting proxy.
 - Upload size limit and host checks.
 - Installation scripts and a diagnostic scanner test.
 
@@ -53,7 +53,8 @@ python -m unittest -v test_scanner_adapter.py
 | `MINERU_TIER` | `standard` | `basic`, `standard`, or `advanced` |
 | `MINERU_OCR_MODE` | `auto` | `auto`, `ocr`, or `txt` |
 | `PORT` | `8765` | Hosting platform port |
-| `HOST` | `0.0.0.0` | Server bind address |
+| `HOST` | `127.0.0.1` (`0.0.0.0` with a password) | Server bind address |
+| `APP_PASSWORD` | empty | Login password (any user name). Required for any non-local `HOST` |
 | `MAX_UPLOAD_MB` | `100` | Maximum upload size |
 | `APP_HOSTS` | local hosts | Comma-separated extra allowed hostnames |
 
@@ -63,7 +64,7 @@ For a lower-memory CPU machine, try `MINERU_TIER=basic`. Standard is the preferr
 
 The web server is compatible with a platform-provided `PORT`, but **that does not mean a small web-hosting instance can run MinerU models**. Standard parsing needs substantial memory/CPU and the model files must be present on disk. On a constrained host, run MinerU on a dedicated machine or GPU/CPU server and place the application behind an authenticated HTTPS reverse proxy. Do not expose an unauthenticated scanner containing financial documents to the public internet.
 
-Set `APP_HOSTS` to the exact public hostname if your hosting platform does not set `RENDER_EXTERNAL_HOSTNAME`. Keep the scanner private; the app currently has no user login.
+Set `APP_HOSTS` to the exact public hostname if your hosting platform does not set `RENDER_EXTERNAL_HOSTNAME`. Set `APP_PASSWORD` and use HTTPS. Docker and Render will not start without it.
 
 ## Data handling
 

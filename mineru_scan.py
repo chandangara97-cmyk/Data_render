@@ -148,7 +148,7 @@ def scan(path, password=''):
         items, count = run_mineru(normalized)
 
     pages = [[] for _ in range(count)]
-    for item in items:
+    for number, item in enumerate(items):
         if not isinstance(item, dict):
             continue
         page_idx = int(item.get('page_idx', 0) or 0)
@@ -172,7 +172,7 @@ def scan(path, password=''):
             markup = item.get('table_body') or item.get('html') or ''
             rows = table_rows(markup)
             if rows:
-                page.extend({'cells': row, 'heading': False} for row in rows)
+                page.extend({'cells': row, 'heading': False, 'table': number} for row in rows)
             else:
                 # Some MinerU render versions provide table content as text/markdown.
                 fallback = item.get('text') or item.get('content') or markup

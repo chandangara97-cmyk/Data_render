@@ -1,4 +1,7 @@
 """TrueScan web server. Run with: python portal_server.py"""
+import base64
+import hmac
+import html
 import json
 import os
 import tempfile
@@ -7,6 +10,7 @@ import time
 import traceback
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import groupby
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -34,6 +38,19 @@ def allowed_host(header):
     return host in allowed
 
 
+def authorized(header):
+    """Any user name is accepted; the password must equal APP_PASSWORD when that is set."""
+    password = os.environ.get('APP_PASSWORD', '')
+    if not password:
+        return True
+    try:
+        kind, value = (header or '').split(' ', 1)
+        given = base64.b64decode(value).split(b':', 1)[1]
+    except (ValueError, IndexError):
+        return False
+    return kind.lower() == 'basic' and hmac.compare_digest(given, password.encode('utf-8'))
+
+
 def scan(source, folder):
     """Parse the complete document in one MinerU job and preserve page/table cells."""
     STATE.update(now='Checking document and preparing pages', done=0, total=0)
@@ -50,15 +67,18 @@ def scan(source, folder):
     STATE.update(now='Preparing extracted tables and text', done=total, total=total)
     blocks = []
     for page_idx, rows in enumerate(pages):
-        for row in rows:
-            cells = row.get('cells') or []
-            if len(cells) > 1:
-                import html
-                body = '<table><tr>' + ''.join(
-                    '<td>' + html.escape(str(cell or '')) + '</td>' for cell in cells
-                ) + '</tr></table>'
-                blocks.append({'type': 'table', 'table_body': body, 'page_idx': page_idx})
-            elif cells:
+        for table, group in groupby(rows, key=lambda r: r.get('table')):
+            if table is not None:
+                body = ''.join(
+                    '<tr>' + ''.join('<td>' + html.escape(str(cell or '')) + '</td>'
+                                     for cell in row.get('cells') or []) + '</tr>'
+                    for row in group)
+                blocks.append({'type': 'table', 'table_body': f'<table>{body}</table>', 'page_idx': page_idx})
+                continue
+            for row in group:
+                cells = row.get('cells') or []
+                if not cells:
+                    continue
                 blocks.append({'type': 'text', 'text': str(cells[0]),
                                'text_level': 1 if row.get('heading') else 0,
                                'page_idx': page_idx})
@@ -81,6 +101,18 @@ def work(job, name, data):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def refused(self):
+        if not allowed_host(self.headers.get('Host')):
+            self.send(403, b'{"error":"Host not allowed"}')
+        elif self.path != '/health' and not authorized(self.headers.get('Authorization')):
+            self.send_response(401)
+            self.send_header('WWW-Authenticate', 'Basic realm="TrueScan"')
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+        else:
+            return False
+        return True
+
     def send(self, code, body, kind='application/json'):
         self.send_response(code)
         self.send_header('Content-Type', kind + '; charset=utf-8')
@@ -90,8 +122,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if not allowed_host(self.headers.get('Host')):
-            return self.send(403, b'{"error":"Host not allowed"}')
+        if self.refused():
+            return
         if self.path == '/health':
             return self.send(200, json.dumps({
                 'ok': True, 'mineru_tier': os.environ.get('MINERU_TIER', 'standard'),
@@ -112,22 +144,22 @@ class Handler(BaseHTTPRequestHandler):
             file = PAGE.parent / ('vendor' if 'vendor' in path else '') / Path(path).name
             if file.is_file():
                 return self.send(200, file.read_bytes(), 'text/css' if path.endswith('.css') else 'text/javascript')
-        if self.path == '/':
+        if path == '/':
             return self.send(200, PAGE.read_bytes(), 'text/html')
-        if self.path == '/hr_data.html':
+        if path == '/hr_data.html':
             return self.send(200, PAGE.with_name('hr_data.html').read_bytes(), 'text/html')
         if self.path.split('?')[0] == '/synonyms.json':
             return self.send(200, PAGE.with_name('synonyms.json').read_bytes())
-        if self.path == '/live':
+        if path == '/live':
             return self.send(200, PAGE.with_name('asi_live.html').read_bytes(), 'text/html')
         return self.send(404, b'{}')
 
     def change(self):
-        if not allowed_host(self.headers.get('Host')):
-            return self.send(403, b'{"error":"Host not allowed"}')
+        if self.refused():
+            return
         try:
             size = int(self.headers.get('Content-Length', '0'))
-            if not self.path.startswith('/db/') or size > MAX_UPLOAD:
+            if not self.path.startswith('/db/') or size < 0 or size > MAX_UPLOAD:
                 raise ValueError('Not allowed')
             value = json.loads(self.rfile.read(size)) if size else None
             done = localdb.write(self.command, self.path[4:], value)
@@ -138,8 +170,8 @@ class Handler(BaseHTTPRequestHandler):
     do_PUT = do_PATCH = do_DELETE = change
 
     def do_POST(self):
-        if not allowed_host(self.headers.get('Host')):
-            return self.send(403, b'{"error":"Host not allowed"}')
+        if self.refused():
+            return
         name = Path(unquote(self.headers.get('X-Name', ''))).name
         if self.path == '/place':
             try:
@@ -189,7 +221,11 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', '8765'))
-    host = os.environ.get('HOST', '0.0.0.0')
+    password = os.environ.get('APP_PASSWORD', '')
+    hosted = os.environ.get('RENDER_EXTERNAL_HOSTNAME')
+    host = os.environ.get('HOST') or ('0.0.0.0' if password or hosted else '127.0.0.1')
+    if not password and host not in ('127.0.0.1', 'localhost'):
+        raise SystemExit('Set APP_PASSWORD before opening TrueScan to a network (HOST=%s)' % host)
     print(f'TrueScan listening on {host}:{port}')
     print('MinerU tier:', os.environ.get('MINERU_TIER', 'standard'))
     print('OCR mode:', os.environ.get('MINERU_OCR_MODE', 'auto'))
