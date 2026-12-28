@@ -1,4 +1,3 @@
-
 name: Deploy static website to GitHub Pages
 
 on:
@@ -32,10 +31,15 @@ jobs:
         with:
           static_site_generator: false
 
+      - name: Collect web files only
+        run: |
+          mkdir _site
+          cp -r index.html hr_data.html asi_live.html synonyms.json vikesh.css vendor _site/
+
       - name: Upload website
         uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _site
 
       - name: Deploy website
         id: deployment
