@@ -1054,7 +1054,7 @@ let hit=BOXES().filter(e=>{const w=words(e[2]);return w.length&&w.every(x=>l.inc
 if(!hit.length&&l.length>1){const p=label.toLowerCase().trim();hit=BOXES().filter(e=>String(D.G[e[5]]).toLowerCase().includes(p))}
 return hit.length==1?hit[0][0]:null}
 function keep(){ls.set('asi:'+unit(),JSON.stringify(V));api('/_sub',{method:'PUT',body:JSON.stringify(V._sub||{})}).catch(()=>say('Sub-entries kept on this device only'))}
-function total(k){const on=V._sub[k].filter(s=>s.on);save(k,on.length?exact(on.map(s=>s.v)):'')}
+function total(k){const got=[];for(const s of V._sub[k]){if(!s.seen){s.seen=true;if(s.on&&Math.abs(Number(s.v))>=1000&&got.includes(Number(s.v))){s.on=false;say('Repeated amount left unticked: '+s.l)}}if(s.on)got.push(Number(s.v))}const on=V._sub[k].filter(s=>s.on);save(k,on.length?exact(on.map(s=>s.v)):'')}
 // Scanned figures wait here until the user confirms them
 let PEND=null,QUEUE=[],CUR=null,LAKH=false;
 function addSub(k,l,v){if(PEND){if(PEND.some(x=>x.k==k&&x.l==l&&x.v==v))return false;PEND.push({k,l,v,f:CUR});return true}V._sub=V._sub||{};const a=V._sub[k]=V._sub[k]||[];const same=a.find(s=>s.l==l);
@@ -1493,8 +1493,14 @@ let sales=0;for(const i of r(1,11)){const k=s=>'J_'+i+'_'+s,s=n(k('sold')),v=n(k
 if(!sales&&(n('H_1_val')||wages))add('J','c','Inputs or wages exist but no sales. Sales may be left out.',['J_1_val']);
 for(const b of'CDEFGHJ'){const m=D.E.filter(e=>e[1]==b&&!/qty|code|mfg|non|paid|made|sold/.test(e[0])&&n(e[0])>=100000),x=m.filter(e=>n(e[0])%100000==0);
  if(m.length>=5&&x.length/m.length>=.6)add(b,'c',x.length+' of '+m.length+' large figures are round lakhs. They may be estimates, not from the books.',x.map(e=>e[0]))}
+for(const[k,a]of Object.entries(V._sub||{})){const e=D.E.find(e=>e[0]==k),on=a.filter(s=>s.on);if(!e||on.length<2)continue;
+ const dup=on.some((s,i)=>Math.abs(s.v)>=1000&&on.findIndex(t=>Number(t.v)==Number(s.v))<i);if(!dup&&e[1]!='D')continue;
+ add(e[1],dup?'w':'c',e[2]+' / '+e[3]+': '+(dup?'the same amount is added more than once.':'box is a total of '+on.length+' lines. Check that no total is added with its parts.')+' Box now: '+V[k],[k]);Object.assign(P[P.length-1],{k,dup})}
 return P}
+function useSubs(k,keepIt){const on=V._sub[k].map(keepIt);V._sub[k].forEach((s,i)=>{s.seen=true;s.on=on[i]});total(k);keep();draw()}
 function point(p,box){const d=el('div',{className:'sc-p '+p.lv},box);el('b',{textContent:p.lv=='w'?'Needs correction':'Verify with the unit'},d);d.append(p.text);el('div',{},d);
+ if(p.k){const a=V._sub[p.k];if(p.dup)el('button',{type:'button',textContent:'Count each amount once',onclick:()=>useSubs(p.k,(s,i)=>s.on&&a.findIndex(t=>t.on!==false&&Number(t.v)==Number(s.v))==i)},d);
+  a.forEach((s,i)=>{if(s.on)el('button',{type:'button',textContent:'Use only '+s.v+' ('+s.l.slice(0,30)+')',onclick:()=>useSubs(p.k,(t,j)=>j==i)},d)})}
  for(const k of p.keys.slice(0,4)){const e=D.E.find(e=>e[0]==k);el('button',{type:'button',textContent:'Open '+e[2].slice(0,22)+' / '+e[3].slice(0,14),onclick:()=>jump(k)},d)}}
 function home(){const m=$('m'),P=scrutiny(),w=P.filter(p=>p.lv=='w').length;m.textContent='';
  el('h2',{textContent:'Scrutiny of this return'},m);
