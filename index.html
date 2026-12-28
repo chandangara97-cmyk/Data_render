@@ -986,6 +986,29 @@ const[t,k]=await read(x);if(x.ok)return t;
 if(k.error)throw Object.assign(Error(k.error),{stop:1});miss++}catch(e){if(e.stop)throw e;miss++}}
 throw Error('lost contact with the server. Check that the Codespace is still running')}
 // Fill Block C from a fixed asset table; only when the table's arithmetic agrees
+// Asset schedule with classes across the top (Building | Plant | Vehicles | ...)
+function classFill(tables){const HEAD=[[/building/i,3],[/plant|machin/i,4],[/vehicle/i,5],[/computer/i,7],[/software/i,8],[/furniture|office/i,10]];
+const num=x=>{x=String(x||'').trim();return /^-?$/.test(x)?0:/^[\d,]+(\.\d+)?$/.test(x)?+x.replace(/,/g,''):NaN};let n=0;
+for(const t of tables){const R=t.r.map(l=>l.split(' | ')),head=R.find(r=>r.filter(c=>HEAD.some(h=>h[0].test(c))).length>=3);
+if(!head||!R.some(r=>/depr[ei]ciation/i.test(r[0])))continue;
+const d=R.findIndex(r=>/depr[ei]ciation/i.test(r[0])),net=R.findIndex(r=>/net (carrying|block)/i.test(r[0]));
+const G=R.slice(R.indexOf(head)+1,d),A=R.slice(d+1,net<0?R.length:net),f=(rows,re)=>rows.filter(r=>re.test(r[0]));
+const cost=f(G,/as at/i),acc=f(A,/as at/i),add=f(G,/addition/i).pop(),ded=f(G,/deduction|disposal|sale/i).pop(),dep=f(A,/for the year/i).pop();
+if(cost.length<2||acc.length<2||!add||!dep)continue;const sum={};
+head.forEach((name,i)=>{const h=HEAD.find(h=>h[0].test(name));if(!h)return;
+const v={open:num(cost.at(-2)[i]),add:num(add[i]),ded:ded?num(ded[i]):0,dopen:num(acc.at(-2)[i]),dep:num(dep[i])};
+if(Object.values(v).some(isNaN)||Math.abs(v.open+v.add-v.ded-num(cost.at(-1)[i]))>1){say('Block C: check '+name+' by hand');return}
+const s=sum[h[1]]=sum[h[1]]||{names:[],open:0,add:0,ded:0,dopen:0,dep:0};s.names.push(name);for(const k in v)s[k]+=v[k]});
+for(const h in sum)for(const k of['open','add','ded','dopen','dep'])if(sum[h][k]&&addSub('C_'+h+'_'+k,sum[h].names.join(' + ')+' (page '+t.p+')',Math.round(sum[h][k]*100)/100))n++}
+return n}
+// Fixed homes for common account lines; '' means never place
+const ROUTE=[[/^fuel$/i,'H_20_val'],[/^electricity (expenses|charges)$/i,'H_16_val'],[/^packing material$/i,'H_14_val'],[/^consumable stores?$/i,'H_21_val'],
+[/^(machine|machinery|plant) (rent|hire)/i,'F_6_rs'],[/^rent$/i,'F_8_rs'],[/^interest (received|income|others)/i,'G_10_rs'],[/^-?\s*from (others|related)|^employee benefits$/i,'']];
+// Capital work in progress: opening, additions, amount capitalised
+function cwipFill(tables){for(const t of tables){if(!t.r.some(l=>/capitali[sz]ed/i.test(l)))continue;let n=0;
+for(const[col,re]of[['open',/^opening/i],['add',/addition/i],['ded',/capitali[sz]ed/i]]){const c=(t.r.find(l=>re.test(l.split(' | ')[0]))||'').split(' | '),v=(c.slice(1).find(x=>/\d/.test(x))||'').replace(/,/g,'').trim();
+if(/^\d+(\.\d+)?$/.test(v)&&addSub('C_12_'+col,c[0]+' (page '+t.p+')',+v))n++}
+if(n)return n}return 0}
 function assetFill(tables){const HEAD=[[/^land(?!.*improv)/i,1],[/building/i,3],[/plant|machin|electric|weigh/i,4],[/vehicle|motor|car\b|truck/i,5],[/computer|laptop|printer/i,7],[/software/i,8],[/furniture|office|mobile|cctv|fire|canteen/i,10]];
 const num=x=>/^-?$/.test(x)?0:/^[\d,]+(\.\d+)?$/.test(x)?+x.replace(/,/g,''):NaN;
 for(const t of tables){if(!/depreciation/i.test(t[0]+t[1])&&!t.slice(0,3).join().match(/depreciation/i))continue;
@@ -1072,6 +1095,7 @@ function checkFile(blocks,file){OPEN=[];
 LAKH=/in\s+(lakh|lac|lnkh|inkh)/i.test(blocks.map(b=>(b.text||'')+(b.table_body||'')).join(' '));
 const cf=new Set(blocks.filter(b=>/cash\s*flow\s*statement/i.test((b.text||'')+(b.table_body||''))&&b.page_idx>=0).map(b=>b.page_idx));
 blocks=blocks.filter(b=>!cf.has(b.page_idx));PEND=[];const tables=blocks.filter(b=>b.table_body).map(b=>({p:b.page_idx+1,r:noteless(cells(b.table_body))}));
+const assets=classFill(tables);cwipFill(tables);for(let i=tables.length;i--;)if(/less than (1|one|6)\b|more than 3/i.test(tables[i].r.join(' ')))tables.splice(i,1);
 const fa=assetFill(tables.map(t=>t.r));let done=0,review=0;
 if(fa)for(const t of tables)for(const line of t.r){const c=line.split(' | ');if(c.length!=8||/^total/i.test(c[0]))continue;
 const h=Object.keys(fa.sum).find(h=>fa.sum[h].from.includes(c[0]));if(!h)continue;const n=c.slice(2).map(x=>amt(x)||0);
@@ -1080,7 +1104,8 @@ for(const t of tables)for(const line of t.r){const c=line.split(' | ');if(c.leng
 const at=/^\d{6,8}$/.test(c[0])?2:1,label=c.slice(0,at).join(' '),nums=c.slice(at).map(x=>x.trim()=='-'?0:amt(x)).filter(x=>!isNaN(x));
 if(!/[a-z]/i.test(label)||/^(total|opening balance|balance as|particulars)/i.test(label))continue;
 if(label.length>60||!nums.length){if(/\d,\d{3}/.test(line))review++;continue}
-const x={l:label+' (page '+t.p+')',label,cur:nums[0],prev:nums[1]},rule=excluded(label),k=rule?null:(PYPAGE=t.p,match(label));
+const x={l:label+' (page '+t.p+')',label,cur:nums[0],prev:nums[1]},rule=excluded(label),fix=ROUTE.find(r=>r[0].test(label)),k=rule?null:fix?fix[1]:(PYPAGE=t.p,match(label));
+if(fix&&!fix[1])continue;
 if(!x.cur&&!x.prev)continue;
 if(/(profit|loss).*before.*tax/i.test(label)){V._pl=String(times(x.cur,LAKH?100000:1));V._plsrc=x.l;saveChecks();continue}
 if(rule){SKIPPED.push(x.l+': '+rule.name);continue}
@@ -1091,7 +1116,7 @@ for(const x of PEND){const a=V._sub[x.k]||[];if((!a.length&&V[x.k])||excluded(x.
 V._sub[x.k]=[...a.filter(y=>y.l!=x.l),{l:x.l,v:times(x.v,LAKH?100000:1),on:true}];hit.add(x.k);entered++}
 hit.forEach(total);if(entered)keep();done=entered;
 QUEUE.push(...held,...OPEN.map(x=>({k:'',l:x.l,v:x.cur,f:CUR,label:x.label,hint:suggest(x.label)})));PEND=null;OPEN=[];draw();tray();
-return done+' entries placed under items, '+OPEN.length+' to assign, '+review+' merged rows to enter by hand, '+SKIPPED.length+' left out by the instruction rules.'+(fa?'':' Asset table not found or totals differ.')}
+return done+' entries placed under items, '+OPEN.length+' to assign, '+review+' merged rows to enter by hand, '+SKIPPED.length+' left out by the instruction rules.'+(fa||assets?'':' Asset table not found or totals differ.')}
 function tray(){let t=$('tray');if(!t){t=document.createElement('details');t.id='tray';t.style.cssText='padding:8px 16px;max-height:40vh;overflow:auto';$('m').before(t)}
 t.textContent='';t.hidden=!OPEN.length&&!SKIPPED.length;el('summary',{textContent:OPEN.length+' to assign, '+SKIPPED.length+' left out (tap)'},t);
 SKIPPED.forEach(x=>el('div',{textContent:'Left out: '+x},t));
