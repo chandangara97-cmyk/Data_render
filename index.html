@@ -1,12 +1,12 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>ASI schedule from scan</title>
-
+<link href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@600;700&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
 <style>
 :root{--ink:#172a46;--paper:#fffdf8;--bg:#e4ebe4;--rule:#a9c0b2;--green:#215b49;--red:#b3362b}
 *{box-sizing:border-box}[hidden]{display:none!important}
-body{margin:0;font:15px/1.55 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+body{margin:0;font:15px/1.55 "IBM Plex Sans","Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
 header{background:var(--ink);color:#fff;padding:18px max(16px,calc(50% - 520px));display:flex;gap:10px;flex-wrap:wrap;align-items:center;border-bottom:6px double var(--rule)}
-h1{font:700 26px Georgia,serif;margin:0 auto 0 0;user-select:none;touch-action:manipulation}
+h1{font:700 26px "Zilla Slab",Georgia,serif;margin:0 auto 0 0;user-select:none;touch-action:manipulation}
 main{max-width:1072px;margin:auto;padding:16px}
 input,select,button,label.btn{font:inherit;padding:9px 14px;border-radius:3px}
 #unit,#saved,#find{border:1px solid var(--rule);background:#fff;color:var(--ink)}
@@ -16,11 +16,11 @@ label.btn:focus-within,button:focus-visible,input:focus-visible,summary:focus-vi
 #msg{font-weight:600}.bad{color:var(--red)}
 .actions button{border:1px solid var(--green);background:transparent;color:var(--green);cursor:pointer;margin:0 6px 6px 0;font-weight:600}
 .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;border-bottom:3px solid var(--green)}
-.tabs button{border:1px solid var(--rule);border-bottom:0;background:#d3ded5;color:var(--ink);cursor:pointer;font:700 19px Georgia,serif;padding:12px 22px;border-radius:10px 10px 0 0}
+.tabs button{border:1px solid var(--rule);border-bottom:0;background:#d3ded5;color:var(--ink);cursor:pointer;font:700 19px "Zilla Slab",Georgia,serif;padding:12px 22px;border-radius:10px 10px 0 0}
 .tabs button[aria-selected=true]{background:var(--green);color:#fff;border-color:var(--green)}
 .view{background:var(--paper);padding:4px 18px 20px;border-left:3px solid var(--red)}
 #find{width:100%;max-width:340px;margin-top:14px}
-h2{font:700 20px Georgia,serif;margin:24px 0 6px}
+h2{font:700 20px "Zilla Slab",Georgia,serif;margin:24px 0 6px}
 .map input{width:13ch}.map select{max-width:230px}.map button{cursor:pointer;border:1px solid var(--green);background:var(--green);color:#fff}.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse}
 th,td{border-bottom:1px solid var(--rule);padding:7px 8px;text-align:left;vertical-align:top}
 th{border-bottom:2px solid var(--ink)}
@@ -38,6 +38,7 @@ tr.total td{font-weight:600;border-bottom:4px double var(--ink)}
 <main><p id="msg" role="status">Upload a balance sheet and P&amp;L scan to begin.</p><progress id="bar" style="width:100%" hidden></progress><div id="out"></div></main>
 <dialog id="pop" aria-labelledby="poptitle"><div><h2 id="poptitle"></h2></div><div id="popbody"></div>
 <div><button id="popclose">Close</button><button id="popmap">Show what needs attention</button></div></dialog>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -49,11 +50,8 @@ const fileName=r=>(r.unit||r.file||"result").replace(/[\\/:*?"<>|]/g,"_");
 const upd=i=>i.status?i.status+(i.was?" (was: "+i.was+")":""):"";
 const hrHead=["Item","Name","Man-days manufacturing","Man-days non-manufacturing","Man-days paid","Wages","Update"];
 const hrRows=h=>h.rows.map(x=>[...x,h.status?.[x[0]]||""]);
-async function excel(r){
- if(!window.XLSX){
-  try{await new Promise((resolve,reject)=>{const s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";s.onload=resolve;s.onerror=()=>reject(new Error("Excel library failed to load"));document.head.appendChild(s)});}
-  catch(e){return say("Excel export library could not be loaded. Check the internet connection.",true)}
- }
+function excel(r){
+ if(!window.XLSX)return say("Excel library did not load. Check the internet connection and refresh.",true);
  const wb=XLSX.utils.book_new();
  const add=(name,rows)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),name);
  add("Schedule",[["Item","Name","Value","Previous year","Read from","Update"],...r.items.map(i=>[i.code,i.name,i.value,i.previous,i.source,upd(i)])]);
@@ -102,12 +100,8 @@ function pick(v){view=v;
  document.querySelectorAll(".view").forEach(e=>e.hidden=e.id!=="v-"+v);
  document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.v===v));
 }
-let codes=null, codesPromise=null;
-async function loadCodes(){
- if(codes)return codes;
- if(!codesPromise)codesPromise=fetch("/codes").then(x=>{if(!x.ok)throw new Error("Could not load item list");return x.json()}).then(c=>(codes=c)).catch(e=>{codesPromise=null;throw e});
- return codesPromise;
-}
+let codes={};
+fetch("/codes").then(x=>x.json()).then(c=>codes=c).catch(()=>{});
 const FIN=/income|expense|charge|fee|rent|rebate|discount|claim|subsid|fuel|freight|commission|repair|fdr|deposit|advance|loan|salar|wage|bonus|interest|tax|insurance|power|electric|store|packing|material|sale|revenue|import|export|stock|receivable|payable|liabilit|cash|bank|storage|welfare|consumable/i;
 const MEMO=/^(add|less)\b|opening|closing|balance$|as at|for the year|net change|related parties|from others|capital(ised| work)|property, plant|investments|amount (required|of expenditure)|foreign exchange|statutory liabilities|current maturities|changes in inventories|addition/i;
 function checkRows(r){
@@ -122,11 +116,8 @@ function checkRows(r){
    `<td><select class="blk" aria-label="Block"><option value="">Block</option>${blocks.map(x=>`<option${x===b?" selected":""}>${x}</option>`).join("")}</select></td>`+
    `<td><select class="itm" aria-label="Item"></select></td><td><button class="save">${m?"Update":"Save"}</button>${m?' <button class="drop">Remove</button>':""}</td></tr>`}));
 }
-async function wireRows(r){
- const rows=[...document.querySelectorAll("tr.map")];
- if(!rows.length)return;
- try{await loadCodes()}catch(e){say("Item list could not be loaded. Check the server connection.",true);return}
- rows.forEach(t=>{
+function wireRows(r){
+ document.querySelectorAll("tr.map").forEach(t=>{
   const q=s=>t.querySelector(s);
   const fill=()=>{const b=q(".blk").value;
    q(".itm").innerHTML='<option value="">Item</option>'+Object.entries(codes).filter(([c])=>b&&c[0]===b).map(([c,n])=>`<option value="${c}"${c===t.dataset.code?" selected":""}>${c} ${esc(n)}</option>`).join("")};
@@ -183,7 +174,7 @@ $("saved").onchange=async()=>{const n=$("saved").value;if(!n)return;
  $("unit").value=n;show(await res.json());$("saved").hidden=true;
 };
 async function poll(){
- try{const response=await fetch("/status");const s=await response.json();
+ try{const s=await (await fetch("/status")).json();
   const g=s.progress||{},run=s.state==="running";$("bar").hidden=!run;
   if(run){
    if(!g.total){$("bar").removeAttribute("value");say(`${s.file}: uploaded, preparing pages…`)}
@@ -191,11 +182,7 @@ async function poll(){
     say(g.done<g.total?`${s.file}: ${g.done} of ${g.total} pages done · page ${g.done+1} in progress · ${g.total-g.done-1} remaining`:`${s.file}: all ${g.total} pages scanned, filling the items…`)}
    setTimeout(poll,2000)}
   else if(s.state==="error")say("Scan failed: "+s.error,true);
-  else if(s.state==="done"){
-   if(s.result)show(s.result);
-   else if(s.has_result){const last=await fetch("/last");if(last.ok)show(await last.json())}
-   units()
-  }
+  else if(s.state==="done"){show(s.result);units()}
  }catch(e){$("bar").hidden=true;say("Cannot reach the server. Check the terminal, then refresh.",true)}
 }
 const upload=kind=>async e=>{

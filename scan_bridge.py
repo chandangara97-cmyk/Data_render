@@ -10,55 +10,34 @@ PROGRESS = {"done": 0, "total": 0}   # read by server.py
 
 
 def pages(path):
-    """Read embedded text directly and send all remaining pages to MinerU once.
-
-    The old implementation created a one-page PDF and called MinerU separately
-    for every image-only page. MinerU model startup was therefore repeated for
-    each page. This batches the OCR pages into one parse while preserving the
-    original page order and the text-layer fast path.
-    """
+    """Scan a PDF one page at a time, so progress can be shown."""
     if not str(path).lower().endswith(".pdf"):
         PROGRESS.update(done=0, total=1)
         out = mineru_scan.scan(path)
         PROGRESS.update(done=len(out), total=len(out))
         return out
-
-    import pypdfium2
-    import textlayer
-
+    import pypdfium2, textlayer
     text = textlayer.read(path)
     pdf = pypdfium2.PdfDocument(str(path))
-    total = len(pdf)
+    total, out = len(pdf), []
     PROGRESS.update(done=0, total=total)
-    out = [page if page is not None else [] for page in text]
-    scan_indices = [i for i, page in enumerate(text) if page is None]
-
     try:
-        if scan_indices:
-            with tempfile.TemporaryDirectory() as folder:
-                batch = pypdfium2.PdfDocument.new()
+        with tempfile.TemporaryDirectory() as folder:
+            for i in range(total):
+                if text[i] is not None:
+                    out.append(text[i]); PROGRESS["done"] = i + 1
+                    continue
+                one = pypdfium2.PdfDocument.new()
+                one.import_pages(pdf, [i])
+                name = os.path.join(folder, f"page{i + 1}.pdf")
+                one.save(name)
+                one.close()
                 try:
-                    batch.import_pages(pdf, scan_indices)
-                    batch_path = os.path.join(folder, "ocr_pages.pdf")
-                    batch.save(batch_path)
-                finally:
-                    batch.close()
-                PROGRESS.update(done=total - len(scan_indices), total=total)
-                scanned = mineru_scan.scan(batch_path)
-                if len(scanned) != len(scan_indices):
-                    raise RuntimeError(
-                        f"MinerU returned {len(scanned)} OCR pages for "
-                        f"{len(scan_indices)} selected source pages"
-                    )
-                for source_index, page in zip(scan_indices, scanned):
-                    out[source_index] = page
-                    PROGRESS["done"] += 1
-        else:
-            PROGRESS.update(done=total, total=total)
-    except Exception as e:
-        if isinstance(e, RuntimeError):
-            raise
-        raise RuntimeError(f"Batch OCR failed: {e}") from e
+                    found = mineru_scan.scan(name)
+                except Exception as e:
+                    raise RuntimeError(f"Page {i + 1} of {total}: {e}") from e
+                out.append([block for page in found for block in page])
+                PROGRESS["done"] = i + 1
     finally:
         pdf.close()
     return out

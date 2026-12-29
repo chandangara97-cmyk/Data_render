@@ -35,10 +35,3 @@ mineru_scan.scan(path) -> list[page]; page -> list[block]
   block = {'type':'text','page_idx':n,'text':...}
         | {'type':'table','page_idx':n,'table_body':'<table>…'}
         | {'cells':[...]}
-
-## Performance notes
-- The dashboard does not load the Excel export library until Excel export is selected.
-- Item codes are fetched only when hand-mapping controls are present.
-- Startup status requests return small progress metadata; the saved result is fetched separately.
-- PDF pages with no embedded text are batched into one MinerU call, avoiding model reloads per page.
-- The interface uses system fonts to avoid blocking the first render on third-party font requests.

@@ -89,30 +89,11 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         p = self.path.split("?")[0]
         if p == "/":
-            with open("index.html", "rb") as f:
-                body = f.read()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-cache")
-            self.end_headers()
-            self.wfile.write(body)
-            return
+            with open("index.html", "rb") as f: return self.send(f.read(), "text/html; charset=utf-8")
         if p == "/status":
-            state = job.get("state", "idle")
-            if state == "idle" and os.path.exists(LAST):
-                state = "done"
-            return self.send({
-                "state": state,
-                "file": job.get("file", ""),
-                "error": job.get("error", ""),
-                "progress": dict(scan_bridge.PROGRESS),
-                "has_result": state == "done" and os.path.exists(LAST),
-            })
-        if p == "/last":
-            if os.path.isfile(LAST):
-                with open(LAST, "rb") as f: return self.send(f.read())
-            return self.send({"error": "No saved result yet."}, code=404)
+            if job["state"] == "idle" and os.path.exists(LAST):
+                with open(LAST) as f: return self.send({"state": "done", "result": json.load(f)})
+            return self.send(dict(job, progress=scan_bridge.PROGRESS))
         if p == "/codes": return self.send(manual.codes())
         if p == "/units":
             names = sorted(n[:-5] for n in os.listdir(UNITS) if n.endswith(".json")) if os.path.isdir(UNITS) else []
