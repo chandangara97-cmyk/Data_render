@@ -15,7 +15,7 @@ def _cells(chars):
                 word += " "
         word += c["text"]; last = c["x1"]
     cells.append(word.strip())
-    return [x for x in cells if x]
+    return [x.replace("\u2013", "-").replace("\u2014", "-") for x in cells if x]
 
 _AMT = re.compile(r"^\(?-?[\d,]+(?:\.\d+)?\)?$|^-$")
 

@@ -15,7 +15,7 @@ def _place(rows, gap, warn):
     in_expense = {id(r) for i, r in enumerate(order) if sum(f_line[max(0, i-6):i+7]) >= 3}
     for r in rows:
         expense = id(r) in in_expense
-        if re.match(r"security\s*(-|deposit)", name(r)):   # a deposit is an asset, not an expense
+        if re.match(r"security\s*([-\u2013\u2014]|deposit\b)", name(r)):   # a deposit is an asset, not an expense
             r["destination"] = None
         elif name(r) == "fuel":
             r["destination"] = "H_20"
@@ -28,7 +28,15 @@ def _place(rows, gap, warn):
             r["destination"] = None
         elif expense and dest(r).startswith(("D_", "G_")):
             r["destination"] = None
+    rows = _by_schedule(rows, warn)
+    name = lambda r: r["particulars"].strip().lower()
+    dest = lambda r: r.get("destination") or ""
     # materials consumed: one total only, the statement face first
+    raw = [r for r in rows if re.match(r"raw materials? consumed", name(r))]
+    if raw:     # the consumed total also holds the finished stock change, which belongs to D_6
+        raw[0]["destination"] = "H_11"
+        warn("H_11", "raw material consumed: split into H_1 to H_10 and imports (Block I) by hand")
+        rows = [r for r in rows if not re.match(r"(total )?(net )?cost of (raw )?materials? consumed", name(r))]
     used = [r for r in rows if re.match(r"(net )?cost of (raw )?materials? consumed", name(r))]
     if used:
         best = next((r for r in used if r.get("face")), used[0])
@@ -57,6 +65,46 @@ def _place(rows, gap, warn):
     if rows and not any(r.get("face") for r in rows):
         warn("D", "balance sheet page not recognised: check Block D for double counting", "error")
     return keep
+
+# face captions that are only totals of lines read elsewhere
+_TOTALS = re.compile(r"^(partner.?s.? capital|current liabilities and provisions|fixed assets|manufacturing overheads|"
+                     r"administrative overheads?|financial overheads?|(current assets:? )?closing stock)$", re.I)
+
+def _by_schedule(rows, warn):
+    """A schedule line's heading says where it belongs. Lines a total already covers are dropped."""
+    name = lambda r: r["particulars"].strip().lower()
+    sch = lambda r: r.get("schedule") or ""
+    face = {r.get("destination") for r in rows if not sch(r)}
+    # finished stock: the movement shown under cost of materials gives the opening figure
+    opening = next((r for r in rows if "material" in sch(r) and "finished" in (r.get("group") or "")
+                    and name(r).startswith("opening stock")), None)
+    out = []
+    for r in rows:
+        s, n = sch(r), name(r)
+        if _TOTALS.match(n) or re.match(r"(village|parwanoo)\b.*,", n): continue
+        if not s: out.append(r); continue
+        if "capital" in s and "partner" in s: continue
+        if "fixed asset" in s: continue
+        if "loan funds" in s or "borrowing" in s:
+            if re.search(r"\bcc\b|cash credit|overdraft|\bod\b", n): r["destination"] = "D_13"
+            elif "D_17" in face: continue
+            else: r["destination"] = "D_17"
+        elif "current liabilit" in s:
+            r["destination"] = "D_12" if "creditor" in n else "D_14"
+        elif re.search(r"cash (and|&) bank", s) and "D_8" in face: continue
+        elif re.search(r"other current assets|loans (and|&) advances", s) and "D_10" in face: continue
+        elif "material" in s and "consumed" in s:
+            if re.match(r"(raw materials? consumed|(total )?cost of)", n): pass
+            else: continue
+        elif "closing stock" in s and "finished" in n:
+            r["destination"] = "D_6"
+            if opening:
+                if r.get("prev") != opening["amount"]:
+                    warn("D_6", f"opening stock taken as {opening['amount']:,.2f} from the materials schedule; "
+                                f"last year's closing shows {r.get('prev') or 0:,.2f}: confirm with the auditor")
+                r["prev"] = opening["amount"]
+        out.append(r)
+    return out
 
 def fill(unit, V, entries, annexure_vi, pl_rows, bs, notes=None,
          asset_register=None, hr=None, products=None, imports=None, meta=None):

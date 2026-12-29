@@ -39,7 +39,8 @@
   "finished stock",
   "closing stock finished goods",
   "stock in trade",
-  "Finished Goods"
+  "Finished Goods",
+  "finished / semi-finished goods"
  ],
  "D_8": [
   "cash in hand",
@@ -53,7 +54,8 @@
   "imprest cash",
   "balance with state bank of india",
   "balance with banks in current accounts",
-  "cash balance in hand including imprest"
+  "cash balance in hand including imprest",
+  "cash and bank balances"
  ],
  "D_9": [
   "trade receivables",
@@ -61,7 +63,8 @@
   "book debts",
   "debtors",
   "receivables from customers",
-  "bills receivable"
+  "bills receivable",
+  "sundry debtors"
  ],
  "D_10": [
   "advance to suppliers",
@@ -98,7 +101,8 @@
   "total outstanding dues of creditors other than micro enterprises and small enterprises",
   "total outstanding dues of micro enterprises and small enterprises",
   "total outstanding dues of creditors other than MSME",
-  "total outstanding dues of MSME"
+  "total outstanding dues of MSME",
+  "sundry creditors"
  ],
  "D_13": [
   "cc limit",
@@ -138,7 +142,9 @@
   "short term provisions",
   "provision for income tax",
   "employee benefits",
-  "current maturities of long-term debt"
+  "current maturities of long-term debt",
+  "outstanding expenses",
+  "advance from parties"
  ],
  "D_17": [
   "term loan",
@@ -151,7 +157,8 @@
   "machinery loan",
   "due to directors",
   "term loan from bank",
-  "from directors"
+  "from directors",
+  "loan funds"
  ],
  "E_11": [
   "staff bonus",
@@ -209,7 +216,8 @@
   "Machinery repair & maintenance",
   "repair & maintenance - plant",
   "repair & maint. - vehicle",
-  "repair & maintenance - others"
+  "repair & maintenance - others",
+  "repair and maintenance machinery"
  ],
  "F_3": [
   "audit fee",
@@ -286,7 +294,22 @@
   "commission - purchase",
   "advertisement",
   "legal, professional & consultancy charges",
-  "fees & taxes"
+  "fees & taxes",
+  "calibration charges",
+  "cylinder charges",
+  "lab testing charges",
+  "loading and unloading expenses",
+  "packing and forwarding expenses",
+  "pollution control expenses",
+  "qa & qc expenses",
+  "water expenses",
+  "professional charges",
+  "software updation charges",
+  "telephone charges",
+  "traveling and conveyance",
+  "diwali expenses",
+  "security and maintenance",
+  "misc. expenses"
  ],
  "F_5": [
   "insurance premium",
@@ -300,7 +323,8 @@
   "plant hire charges",
   "equipment rental",
   "vehicle hire charges",
-  "machine rent"
+  "machine rent",
+  "hire charges"
  ],
  "F_8": [
   "factory rent",
@@ -395,5 +419,19 @@
   "depreciation",
   "depreciation and amortisation expense",
   "depreciation and amortization expense"
+ ],
+ "H_16": [
+  "electricity expense",
+  "electricity charges"
+ ],
+ "E_4": [
+  "wages"
+ ],
+ "E_5": [
+  "contract labour",
+  "contract wages"
+ ],
+ "E_8": [
+  "staff salary"
  ]
 }

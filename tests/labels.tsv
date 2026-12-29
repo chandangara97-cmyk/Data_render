@@ -1,0 +1,51 @@
+Salaries A/c	E_8
+To Wages	E_4
+Wages Exp.	E_4
+Staff Welfare Exps	E_13
+Bonus Paid	E_11
+Employer's Contribution to EPF	E_12
+Job Work Charges Paid	F_1
+Jobwork Expenses	F_1
+Job Work Income	G_1
+R&M Machinery	F_2ii
+Repairs to Building	F_2i
+Repair & Maint. P&M	F_2ii
+Printing & Stationary	F_3
+Travelling Exp.	F_3
+Traveling Expenses	F_3
+Telephone Exp	F_3
+Legal & Professional Fees	F_3
+Bank Chgs	F_3
+License Fee	F_3
+Misc Exp	F_3
+Insurence Charges	F_5
+Factory Rent	F_8
+Rent Paid	F_8
+Rent Received	G_8
+Interest on OD	F_10
+Intrest on Term Loan	F_10
+Interest Received	G_10
+Int. on FDR	G_10
+Freight Inward	F_12
+Freight Outward	F_14
+Freight & Cartage Inwards	F_12
+Power & Fuel	H_16
+Electricity Chgs	H_16
+Consumables	H_21
+Trade Debtors	D_9
+Sundry Creditors for Goods	D_12
+Creditors for Expenses	D_14
+Salary Payable	D_14
+Rent Payable	D_14
+Interest Accrued on FDR	D_10
+Advance to Staff	D_10
+Advance from Customers	D_14
+Security Deposit with Electricity Board	D_10
+Cash-in-hand	D_8
+Bank OD A/c	D_13
+Term Loan from HDFC	D_17
+Closing Stock of Finished Goods	D_6
+Stock of Stores & Spares	D_3
+Donation	-
+Income Tax	-
+Partner's Salary	-

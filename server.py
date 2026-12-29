@@ -3,6 +3,7 @@ import json, os, re, threading, traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import scan_bridge
 import manual
+import learned
 
 # "standard" loads a vision model that needs more memory than a small Codespace has
 os.environ.setdefault("MINERU_TIER", "basic")
@@ -21,9 +22,9 @@ def work(path, name, unit):
         from pipeline import run, ENTRIES
         import base
         try:
-            r, note = run(path), ""
+            r, note = run(path, unit=unit), ""
         except (ImportError, ValueError, OSError) as e:   # clean-up failed: scan the original
-            r, note = run(path, refine=False), f"Page clean-up skipped: {e}"
+            r, note = run(path, unit=unit, refine=False), f"Page clean-up skipped: {e}"
         V, filled, gaps = r["V"], r["fill"]["filled"], r["fill"]["gaps"]
         items = [{"code": c, "name": ENTRIES.get(c.split("_close")[0], {}).get("name", ""),
                   "value": v["value"], "source": v["source"]}
@@ -43,13 +44,17 @@ def work(path, name, unit):
             "scrutiny": r["scrutiny"], "pl": r["derived"]}
         os.makedirs(UNITS, exist_ok=True)
         saved = os.path.join(UNITS, unit + ".json")
-        if os.path.isfile(saved):
-            from merge import merge
-            with open(saved) as f: old = json.load(f)
-            placed = old.get("manual", {})
-            result = merge(manual.strip(old), result)
-            result["manual"] = placed
-            result = manual.apply(result)
+        read = {r["particulars"] for r in r["extracted"]["pl_rows"]} | set(r["extracted"]["bs"])
+        placed = {}
+        with lock:
+            if os.path.isfile(saved):
+                from merge import merge
+                with open(saved) as f: old = json.load(f)
+                placed = old.get("manual", {})
+                fresh = result["unmatched"]
+                result = merge(manual.strip(old), result)
+                result["unmatched"] = fresh
+            result = learned.reuse(unit, result, placed, read)
         with open(saved, "w") as f: json.dump(result, f, default=str)
         with open(LAST, "w") as f: json.dump(result, f, default=str)
         job.update(state="done", result=result)
@@ -120,6 +125,7 @@ class H(BaseHTTPRequestHandler):
                 if job["state"] == "running": return self.send({"error": "Wait for the scan to finish."}, code=409)
                 with open(saved) as f: result = json.load(f)
                 result = manual.assign(result, str(body["row"]), str(body.get("code", "")), body.get("value") or 0)
+                learned.remember(unit, str(body["row"]), str(body.get("code", "")))
                 for path in (saved, LAST):
                     with open(path, "w") as f: json.dump(result, f, default=str)
                 if job.get("result"): job["result"] = result

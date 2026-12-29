@@ -54,7 +54,8 @@ def _split_row(cells):
             tail.insert(0, parts.pop())
         cells = [" ".join(parts)] + tail
     for i, c in enumerate(cells):
-        name = re.sub(r'^\s*(?:(?:\([a-z0-9]{1,4}\)|[a-z0-9]{1,4}[).])\s*)+', '', c, flags=re.I)
+        c = re.sub(r"^\s*(?:to|by)\s+(?=\S)", "", c, flags=re.I)
+        name = re.sub(r'^\s*(?:(?:\([a-z0-9]{1,4}\)|(?:[a-z]|[ivx]{1,4}|\d{1,3})[).])\s*)+', '', c, flags=re.I)
         name = re.sub(r'^\s*(?:[IVX]{1,5}|\d{1,2})\.?\s+', '', name).strip(" :-")
         if re.search(r'[^\W\d_]{3}', name) and not re.fullmatch(r'[IVXivx]+', name):
             return [name] + cells[i+1:]
@@ -96,14 +97,14 @@ _JUNK = re.compile(r"^page\b|membership no|\bm\.\s?no\b|\bdin no|for the year en
 _NOT_ASI = re.compile(r"^(?:add:?\s*|less:?\s*)?(?:profit (?:before|after) tax|profit for the year|current tax|"
                       r"deferred tax|earlier year tax|earning|net profit|share capital|reserves and surplus|"
                       r"other expenses$|expenses$|employee benefits? expenses?$|"
-                      r"inventories$|other income$|charity|corporate social|fine (?:&|and) penalty|"
+                      r"inventories$|other income$|charity|corporate social|fine (?:&|and) penalty|fine on late|bad debts?|"
                       r"preliminary exp|amount written off|weighted average|timing difference|opening balance of deferred)", re.I)
 
 def extract(pages):
     pl_rows, bs, notes, raw = [], {}, {}, []
     skipped, cash_flow, face, meta = 0, False, False, {}
     texts = []
-    capital = False
+    capital, schedule, group = False, "", ""
     for pn, pg in enumerate(pages or []):
         bl = pg if isinstance(pg, list) else [pg]
         ptxt = " ".join(str(b.get("text") or " ".join(map(str, b.get("cells") or [])))
@@ -118,7 +119,7 @@ def extract(pages):
                 elif _FACE.search(line): face = True
             rows += [((len(raw), table) if table is not None else None, table, r) for r in block_rows]
         for _, table, row in rows:
-            cells = [str(c).strip() for c in row]
+            cells = [str(c).strip().replace("\u2013", "-").replace("\u2014", "-") for c in row]
             raw.extend(cells)
             joined = " ".join(c for c in cells if c)
             if _NOTFACE.search(joined): face = False
@@ -129,6 +130,11 @@ def extract(pages):
                 capital = bool(re.search(r"partner.{0,3}s?.{0,3}capital", joined, re.I))
             elif re.search(r"balance sheet|profit and loss", joined, re.I): capital = False
             if capital: skipped += 1; continue
+            if re.match(r"\s*sch(?:edule)?[\s.:\-]*\d", joined, re.I): schedule, group = joined.lower(), ""
+            elif re.match(r"(balance sheet|(statement of )?profit (and|&) loss|for\s*:|notes to)", joined, re.I): schedule, group = "", ""
+            elif schedule and joined and not re.search(r"\d", joined): group = joined.lower()
+            if schedule: tag["face"] = False
+            tag.update(schedule=schedule, group=group)
             code = _code_in(cells)
             cells = _split_row(cells) if cells else None
             if not cells: continue
