@@ -1,0 +1,175 @@
+"""Upload a scan, read it with the scanner, show the result. No typed-in figures."""
+import json, os, re, threading, traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import scan_bridge
+import manual
+
+# "standard" loads a vision model that needs more memory than a small Codespace has
+os.environ.setdefault("MINERU_TIER", "basic")
+
+PORT, LAST = 8766, "data/results/last.json"
+UNITS = "data/results/units"
+
+def safe(unit):
+    """A unit name usable as a file name; no folders can be reached through it."""
+    return re.sub(r"[^\w .&()-]", "_", unit).strip(" .")[:80]
+job = {"state": "idle"}
+lock = threading.Lock()
+
+def work(path, name, unit):
+    try:
+        from pipeline import run, ENTRIES
+        import base
+        try:
+            r, note = run(path), ""
+        except (ImportError, ValueError, OSError) as e:   # clean-up failed: scan the original
+            r, note = run(path, refine=False), f"Page clean-up skipped: {e}"
+        V, filled, gaps = r["V"], r["fill"]["filled"], r["fill"]["gaps"]
+        items = [{"code": c, "name": ENTRIES.get(c.split("_close")[0], {}).get("name", ""),
+                  "value": v["value"], "source": v["source"]}
+                 for c, v in filled.items() if not c.endswith(("_open", "_close"))]
+        for i in items:
+            i["previous"] = V.get(i["code"] + "_open") if i["code"].startswith("D_") else None
+        for i in items:
+            name, i["guide"] = base.guide(r["base"], i["code"])
+            i["name"] = i["name"] or name
+        note = f"{note} Instructions: {r['source']}.".strip()
+        unmatched = [g for g in gaps if "no item matched" in g["why"] or "asset schedule" in g["why"]]
+        n = r["extracted"].get("skipped", 0)
+        if n: note = f"{note} {n} heading, total, cash flow and non-ASI rows skipped.".strip()
+        result = {
+            "unit": unit, "file": name, "pages": r["pages"], "note": note, "items": items,
+            "unmatched": unmatched, "problems": r["fill"]["errors"] + r["fill"]["warnings"],
+            "scrutiny": r["scrutiny"], "pl": r["derived"]}
+        os.makedirs(UNITS, exist_ok=True)
+        saved = os.path.join(UNITS, unit + ".json")
+        if os.path.isfile(saved):
+            from merge import merge
+            with open(saved) as f: old = json.load(f)
+            placed = old.get("manual", {})
+            result = merge(manual.strip(old), result)
+            result["manual"] = placed
+            result = manual.apply(result)
+        with open(saved, "w") as f: json.dump(result, f, default=str)
+        with open(LAST, "w") as f: json.dump(result, f, default=str)
+        job.update(state="done", result=result)
+    except Exception as e:
+        traceback.print_exc()
+        job.update(state="error", error=str(e))
+
+def work_hr(path, name, unit):
+    """HR upload: only the unit's HR part changes; accounts figures stay as saved."""
+    try:
+        import hr
+        saved = os.path.join(UNITS, unit + ".json")
+        old = {}
+        if os.path.isfile(saved):
+            with open(saved) as f: old = json.load(f)
+        data = hr.update(old.get("hr"), hr.parse(hr.grid(path)))
+        result = {"unit": unit, "pages": 0, "items": [], "unmatched": [], "problems": [],
+                  "pl": {}, "scrutiny": {}, **old, "file": name, "note": "HR data loaded."}
+        result["hr"] = hr.compare(data, result["items"])
+        os.makedirs(UNITS, exist_ok=True)
+        with open(saved, "w") as f: json.dump(result, f, default=str)
+        with open(LAST, "w") as f: json.dump(result, f, default=str)
+        job.update(state="done", result=result)
+    except Exception as e:
+        traceback.print_exc()
+        job.update(state="error", error=str(e))
+
+class H(BaseHTTPRequestHandler):
+    def send(self, body, kind="application/json", code=200):
+        if not isinstance(body, bytes): body = json.dumps(body, default=str).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers(); self.wfile.write(body)
+
+    def do_GET(self):
+        p = self.path.split("?")[0]
+        if p == "/":
+            with open("index.html", "rb") as f:
+                body = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if p == "/status":
+            state = job.get("state", "idle")
+            if state == "idle" and os.path.exists(LAST):
+                state = "done"
+            return self.send({
+                "state": state,
+                "file": job.get("file", ""),
+                "error": job.get("error", ""),
+                "progress": dict(scan_bridge.PROGRESS),
+                "has_result": state == "done" and os.path.exists(LAST),
+            })
+        if p == "/last":
+            if os.path.isfile(LAST):
+                with open(LAST, "rb") as f: return self.send(f.read())
+            return self.send({"error": "No saved result yet."}, code=404)
+        if p == "/codes": return self.send(manual.codes())
+        if p == "/units":
+            names = sorted(n[:-5] for n in os.listdir(UNITS) if n.endswith(".json")) if os.path.isdir(UNITS) else []
+            return self.send(names)
+        if p == "/unit":
+            from urllib.parse import urlparse, parse_qs
+            unit = safe(parse_qs(urlparse(self.path).query).get("name", [""])[0])
+            file = os.path.join(UNITS, unit + ".json")
+            if unit and os.path.isfile(file):
+                with open(file, "rb") as f: return self.send(f.read())
+        self.send({"error": "not found"}, code=404)
+
+    def do_map(self):
+        """Save one hand-mapped row for a unit."""
+        from urllib.parse import urlparse, parse_qs
+        unit = safe(parse_qs(urlparse(self.path).query).get("unit", [""])[0])
+        saved = os.path.join(UNITS, unit + ".json")
+        size = int(self.headers.get("Content-Length", 0))
+        if not unit or not os.path.isfile(saved) or not 0 < size <= 10_000:
+            return self.send({"error": "Saved unit not found."}, code=400)
+        try:
+            body = json.loads(self.rfile.read(size))
+            with lock:
+                if job["state"] == "running": return self.send({"error": "Wait for the scan to finish."}, code=409)
+                with open(saved) as f: result = json.load(f)
+                result = manual.assign(result, str(body["row"]), str(body.get("code", "")), body.get("value") or 0)
+                for path in (saved, LAST):
+                    with open(path, "w") as f: json.dump(result, f, default=str)
+                if job.get("result"): job["result"] = result
+        except (ValueError, KeyError, TypeError) as e:
+            return self.send({"error": str(e)}, code=400)
+        self.send(result)
+
+    def do_POST(self):
+        if self.path.startswith("/map?"): return self.do_map()
+        if not self.path.startswith("/scan"): return self.send({"error": "not found"}, code=404)
+        size = int(self.headers.get("Content-Length", 0))
+        from urllib.parse import urlparse, parse_qs
+        name = os.path.basename(parse_qs(urlparse(self.path).query).get("name", ["scan.pdf"])[0])
+        unit = safe(parse_qs(urlparse(self.path).query).get("unit", [""])[0])
+        if not unit: return self.send({"error": "Enter the unit name first."}, code=400)
+        ext = os.path.splitext(name)[1].lower()
+        is_hr = parse_qs(urlparse(self.path).query).get("kind", [""])[0] == "hr"
+        allowed = (".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff") + ((".xls", ".xlsx") if is_hr else ())
+        if ext not in allowed or not 0 < size <= 50_000_000:
+            return self.send({"error": "Choose a PDF or image (or Excel for HR) under 50 MB."}, code=400)
+        with lock:
+            if job["state"] == "running":
+                return self.send({"error": "A scan is already running."}, code=409)
+            job.clear(); job.update(state="running", file=name)
+            scan_bridge.PROGRESS.update(done=0, total=0)
+        os.makedirs("data/samples", exist_ok=True)
+        path = "data/samples/" + ("hr" if is_hr else "upload") + ext
+        with open(path, "wb") as f: f.write(self.rfile.read(size))
+        threading.Thread(target=work_hr if is_hr else work, args=(path, name, unit), daemon=True).start()
+        self.send(job)
+
+if __name__ == "__main__":
+    print(f"ASI Portal running on port {PORT}")
+    ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()

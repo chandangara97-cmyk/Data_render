@@ -1,0 +1,42 @@
+"""ASI base instructions from Firebase Realtime Database, with a bundled copy as fallback."""
+import json, os, re, urllib.request
+
+URL  = os.environ.get("FIREBASE_URL", "https://asi-25-26-default-rtdb.firebaseio.com").rstrip("/")
+NODE, FILE = "asi_2025_26", "data/base.json"
+KEYS = ("synonyms", "nonItemRules", "items",
+        "entries", "blockChecks", "finalSchedule", "manualFAQ")   # never units/portal: those hold unit data
+# balance-sheet wording: P&L placement patterns must not touch these rows
+_BALANCE = re.compile(r"payable|receivable|advance|deposit|accrued|outstanding|prepaid|creditor|debtor|provision for|claim", re.I)
+
+def load():
+    try:
+        auth = os.environ.get("FIREBASE_AUTH")
+        data = {}
+        for k in KEYS:
+            url = f"{URL}/{NODE}/{k}.json" + (f"?auth={auth}" if auth else "")
+            with urllib.request.urlopen(url, timeout=15) as r:
+                data[k] = json.load(r)
+            if not data[k]: raise ValueError(f"{k} is empty")
+        with open(FILE, "w", encoding="utf-8") as f: json.dump(data, f, ensure_ascii=False)
+        return data, "Firebase"
+    except (OSError, ValueError) as e:
+        print("Firebase not read, using", FILE, "-", e)
+        with open(FILE, encoding="utf-8") as f: return json.load(f), "bundled copy"
+
+def placer(data):
+    """label -> ('item', code) | ('skip', reason) | None, in the order set in the database."""
+    rules = [(v.get("order", 99), "skip", v["name"], v["match"])
+             for k, v in data["nonItemRules"].items() if k != "DEP"]
+    rules += [(p.get("order", 99), "item", code, p["match"])
+              for code, v in data["items"].items() if not code.startswith(("J_", "H_11"))
+              for p in v.get("placement", [])]
+    rules.sort(key=lambda r: r[0])
+    def place(label):
+        if _BALANCE.search(label): return None
+        for _, kind, out, pattern in rules:
+            if re.search(pattern, label.lower()): return kind, out
+    return place
+
+def guide(data, code):
+    v = data["items"].get(code) or {}
+    return v.get("name", ""), "\n\n".join(v.get("itemRules", []))
