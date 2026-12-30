@@ -7,8 +7,6 @@ import learned
 
 # "standard" loads a vision model that needs more memory than a small Codespace has
 os.environ.setdefault("MINERU_TIER", "basic")
-# match OCR threads to the machine (MinerU otherwise uses 4)
-os.environ.setdefault("MINERU_INTRA_OP_NUM_THREADS", str(min(os.cpu_count() or 4, 8)))
 
 PORT, LAST = 8766, "data/results/last.json"
 UNITS = "data/results/units"

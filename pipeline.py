@@ -1,4 +1,4 @@
-import hashlib, json, os
+import json, os
 from refine import refine_pdf
 from scan_bridge import pages as scan_pages
 from extract import extract
@@ -14,26 +14,13 @@ from asi.derive_pl import derive_pl, reconcile_to_book
 ENTRIES  = json.load(open("data/entries.json"))
 BLOCKCHK = json.load(open("data/blockChecks.json"))
 
-CACHE = "data/cache"
-
-def read_pages(path, refine, reorder):
-    """Pages of a file. A file already read with the same settings is not scanned again."""
-    key = hashlib.sha256()
-    with open(path, "rb") as f: key.update(f.read())
-    key.update(repr((refine, reorder, os.environ.get("MINERU_TIER"), os.environ.get("MINERU_OCR_MODE"))).encode())
-    saved = os.path.join(CACHE, key.hexdigest() + ".json")
-    if os.path.isfile(saved):
-        with open(saved, encoding="utf-8") as f: return json.load(f), path
-    # clean-up turns pages into images, which would discard a text layer
-    if refine and path.lower().endswith(".pdf") and all(p is None for p in textlayer.read(path)):
-        path = refine_pdf(path, reorder=reorder)
-    pages = scan_pages(path)
-    os.makedirs(CACHE, exist_ok=True)
-    with open(saved, "w", encoding="utf-8") as f: json.dump(pages, f)
-    return pages, path
-
 def run(path, unit=None, book_pl=None, scale=1, refine=True, reorder=None):
-    pages, path = read_pages(path, refine, reorder)
+    # clean-up turns pages into images, which would discard a text layer
+    if refine and path.lower().endswith(".pdf"):
+        refine = all(p is None for p in textlayer.read(path))
+    if refine:
+        path = refine_pdf(path, reorder=reorder) if path.lower().endswith(".pdf") else path
+    pages = scan_pages(path)
     ext = extract(pages)
     rules, source = base.load()
     match = make_matcher(BLOCKCHK, "data/synonyms.json", rules["synonyms"])
