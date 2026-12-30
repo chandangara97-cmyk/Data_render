@@ -41,6 +41,13 @@ def _to_rows(page):
         elif isinstance(b, list):
             yield b
 
+# amounts the scanner left inside the name cell (comma grouped, so years and note numbers stay)
+_TAIL = re.compile(r"\s+(\(?-?\d{1,3}(?:,\d{2,3})+(?:\.\d+)?\)?)$")
+# "(ij", "(iīi)": roman numbering as the scanner misreads it
+_ROMAN = re.compile(r"^\s*\(\s*[ivxījl]{1,4}\)?\s+", re.I)
+# a heading, not a sentence that merely mentions the cash flow statement
+CASH_FLOW = re.compile(r"^\s*(?:statement of cash flows?\b|cash flow statement)|\bcash flows? from operating", re.I)
+
 def _split_row(cells):
     """Return [name, value cells...]. The name is the first cell holding real words,
     so serial numbers and blank first columns are skipped."""
@@ -54,11 +61,15 @@ def _split_row(cells):
             tail.insert(0, parts.pop())
         cells = [" ".join(parts)] + tail
     for i, c in enumerate(cells):
+        c = _ROMAN.sub("", c)
         c = re.sub(r"^\s*(?:to|by)\s+(?=\S)", "", c, flags=re.I)
         name = re.sub(r'^\s*(?:(?:\([a-z0-9]{1,4}\)|(?:[a-z]|[ivx]{1,4}|\d{1,3})[).])\s*)+', '', c, flags=re.I)
         name = re.sub(r'^\s*(?:[IVX]{1,5}|\d{1,2})\.?\s+', '', name).strip(" :-")
         if re.search(r'[^\W\d_]{3}', name) and not re.fullmatch(r'[IVXivx]+', name):
-            return [name] + cells[i+1:]
+            tail = []
+            while (m := _TAIL.search(name)):
+                tail.insert(0, m.group(1)); name = name[:m.start()].strip(" :-")
+            return [name] + tail + cells[i+1:]
     return None
 
 def _amounts(cells):
@@ -141,7 +152,7 @@ def extract(pages):
             cells[0] = re.sub(r"^less\s*:\s*(?=depreciation)", "", cells[0], flags=re.I)
             label, low = cells[0], cells[0].lower()
             # cash flow rows repeat or restate other statements: never add them
-            if "cash flow statement" in low: cash_flow = True
+            if CASH_FLOW.search(joined): cash_flow = True
             elif re.match(r"notes to|balance sheet|statement of profit", low): cash_flow = False
             if cash_flow or _JUNK.search(label) or _NOT_ASI.search(label):
                 skipped += 1; continue

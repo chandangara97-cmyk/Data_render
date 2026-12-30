@@ -17,6 +17,8 @@ def _place(rows, gap, warn):
         expense = id(r) in in_expense
         if re.match(r"security\s*([-\u2013\u2014]|deposit\b)", name(r)):   # a deposit is an asset, not an expense
             r["destination"] = None
+        elif name(r).startswith("leave encashment") and dest(r) == "E_10":
+            r["destination"] = None     # one benefit line, not total employee cost
         elif name(r) == "fuel":
             r["destination"] = "H_20"
             warn("H_20", "'Fuel' taken as other fuel: split into H_17 to H_20 if the unit gives details")

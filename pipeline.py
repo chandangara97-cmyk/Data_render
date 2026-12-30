@@ -36,24 +36,16 @@ def run(path, unit=None, book_pl=None, scale=1, refine=True, reorder=None):
             if rule and rule[0] != "skip": r["destination"] = rule[1]
         kept.append(r)
     ext["pl_rows"] = kept
-    # hold back lines whose printed total does not add up
-    held, unit_factor = [], ext["unit_factor"]
-    for total, printed, lines in failed_totals(pages):
-        doubt = {(l, round(a * unit_factor, 2)) for l, a in lines}
-        bad = [r for r in ext["pl_rows"] if (r["particulars"], r["amount"]) in doubt]
-        bad += [{"particulars": k, "amount": v[0], "prev": v[1]}
-                for k, v in ext["bs"].items() if (k, v[0]) in doubt]
-        ext["pl_rows"] = [r for r in ext["pl_rows"] if (r["particulars"], r["amount"]) not in doubt]
-        ext["bs"] = {k: v for k, v in ext["bs"].items() if (k, v[0]) not in doubt}
-        held += [{"item": r["particulars"], "amount": r["amount"], "previous": r.get("prev"),
-                  "why": f"no item matched: held, '{total}' {printed:,.2f} does not add up"} for r in bad]
+    # a total that does not add up is reported; its lines stay, to be checked
+    unit_factor = ext["unit_factor"]
+    doubts = [{"item": total, "why": f"printed total {printed:,.2f} does not add up: check "
+               f"the {len(lines)} line(s) read above it"} for total, printed, lines in failed_totals(pages)]
     V = {}
     def bs_code(label):
         return (match(label) or {}).get("item")
     f = fill(unit or os.path.basename(path), V, ENTRIES, bs_code,
              ext["pl_rows"], ext["bs"], notes=ext["notes"], meta=ext["meta"])
-    f["gaps"] += held
-    f["warnings"] += [{"item": h["item"], "why": h["why"].split(": ", 1)[1]} for h in held]
+    f["warnings"] += doubts
     a = audit(unit or "", V, ext["pl_rows"], BLOCKCHK, [], [])
     s = scrutiny(V)
     d = derive_pl(V)

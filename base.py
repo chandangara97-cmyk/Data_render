@@ -31,7 +31,14 @@ def placer(data):
               for code, v in data["items"].items() if not code.startswith(("J_", "H_11"))
               for p in v.get("placement", [])]
     rules.sort(key=lambda r: r[0])
+    # checked first: the database patterns are too broad for these
+    fixed = [(r"consumption of packing", "item", "H_14"),
+             (r"consumption of stores", "item", "H_21"),
+             (r"subsidiar", "skip", "a group company, not a subsidy"),
+             (r"interest rate", "skip", "a borrowing or risk table, not interest paid")]
     def place(label):
+        for pattern, kind, out in fixed:
+            if re.search(pattern, label.lower()): return kind, out
         if _BALANCE.search(label): return None
         for _, kind, out, pattern in rules:
             if re.search(pattern, label.lower()): return kind, out

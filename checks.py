@@ -1,6 +1,6 @@
 """Every printed 'Total' must equal the lines above it."""
 import re
-from extract import _split_row, _amounts
+from extract import _split_row, _amounts, CASH_FLOW
 
 _TOTAL = re.compile(r"^(?:grand |sub[ -]?|net )?total\b(?! outstanding)", re.I)
 
@@ -20,7 +20,7 @@ def failed_totals(pages):
             cells = block.get("cells") if isinstance(block, dict) else None
             if not cells: continue
             joined = " ".join(map(str, cells)).lower()
-            if "cash flow statement" in joined: cash_flow = True
+            if CASH_FLOW.search(joined): cash_flow = True
             elif re.match(r"\s*(notes to|schedules? annexed|balance sheet)", joined): cash_flow = False
             if cash_flow: continue
             if re.match(r"\s*sch\w*[\s.:\-]*\d", joined): stack, open_rows, working = [], [], "consumed" in joined   # a movement schedule is not a plain sum
