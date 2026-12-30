@@ -1,6 +1,6 @@
 import json, os
 from refine import refine_pdf
-from scan_bridge import pages as scan_pages
+from scan_bridge import pages as scan_pages, ENGINE
 from extract import extract
 from checks import failed_totals, printed_pbt
 import textlayer
@@ -14,13 +14,15 @@ from asi.derive_pl import derive_pl, reconcile_to_book
 ENTRIES  = json.load(open("data/entries.json"))
 BLOCKCHK = json.load(open("data/blockChecks.json"))
 
-def run(path, unit=None, book_pl=None, scale=1, refine=True, reorder=None, factor=None):
+def run(path, unit=None, book_pl=None, scale=1, refine=True, reorder=None, factor=None, progress=None):
     # clean-up turns pages into images, which would discard a text layer
     if refine and path.lower().endswith(".pdf"):
         refine = all(p is None for p in textlayer.read(path))
     if refine:
-        path = refine_pdf(path, reorder=reorder) if path.lower().endswith(".pdf") else path
-    pages = scan_pages(path)
+        if path.lower().endswith(".pdf"):
+            with ENGINE:
+                path = refine_pdf(path, reorder=reorder)
+    pages = scan_pages(path, progress)
     ext = extract(pages, factor)
     rules, source = base.load()
     match = make_matcher(BLOCKCHK, "data/synonyms.json", rules["synonyms"])

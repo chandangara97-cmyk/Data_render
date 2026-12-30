@@ -33,10 +33,12 @@ tr.total td{font-weight:600;border-bottom:4px double var(--ink)}
 #pop>div{padding:10px 16px}#popbody{overflow:auto}#pop h2{margin:0}
 #pop button{margin-right:8px;cursor:pointer;border:1px solid var(--green);background:var(--green);color:#fff}
 @media print{#pop,header,button,#bar,#find,summary,details,.tabs,.actions{display:none!important}.view{display:block!important;border:0;padding:0}body{background:#fff;font-size:11px}main{max-width:none;padding:0}.scroll{overflow:visible}tr{break-inside:avoid}h2{break-after:avoid}}
+.blink{animation:blink 1s steps(2,jump-none) infinite}tr.blink td,p.blink{background:#fbdcd8;color:#7d1d14;font-weight:600}
+@keyframes blink{50%{opacity:.35}}@media(prefers-reduced-motion:reduce){.blink{animation:none}}
 </style></head><body>
 <header><h1 id="title">ASI schedule from scan</h1>
 <input id="unit" placeholder="Unit name" aria-label="Unit name"><select id="saved" aria-label="Saved units" hidden></select><select id="factor" aria-label="Figures in"><option value="">Unit: Auto</option><option value="1">Rupees</option><option value="1000">Thousands</option><option value="100000">Lakhs</option><option value="10000000">Crores</option></select><label class="btn">Upload scans<input id="file" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff"></label><label class="btn">Upload HR data<input id="hrfile" type="file" accept=".docx,.xls,.xlsx,.pdf,.png,.jpg,.jpeg,.tif,.tiff"></label></header>
-<main><p id="msg" role="status">Upload a balance sheet and P&amp;L scan to begin.</p><progress id="bar" style="width:100%" hidden></progress><div id="out"></div></main>
+<main><p id="msg" role="status">Upload a balance sheet and P&amp;L scan to begin.</p><progress id="bar" style="width:100%" hidden></progress><section id="units" hidden></section><div id="out"></div></main>
 <dialog id="pop" aria-labelledby="poptitle"><div><h2 id="poptitle"></h2></div><div id="popbody"></div>
 <div><button id="popclose">Close</button><button id="popmap">Show what needs attention</button></div></dialog>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -117,10 +119,10 @@ function ledger(items,groups,prevYear){
   const rows=[...left].filter(match);if(!rows.length)return "";
   rows.forEach(i=>left.delete(i));
   const sum=k=>rows.filter(i=>!i.code.startsWith("J_")||i.code.endsWith("_G")).reduce((t,i)=>t+(Number(i[k])||0),0);
-  const head=["Item","Name","This year",...(prevYear?["Previous year"]:[]),"Read from","Update"];
-  const body=rows.map(i=>`<tr class="entry"><td>${esc(i.code)}</td><td>${esc(i.name)}${i.guide?`<details><summary>Instruction</summary>${esc(i.guide).replace(/\n/g,"<br>")}</details>`:""}</td><td class="n">${num(i.value)}</td>${prevYear?`<td class="n">${num(i.previous)}</td>`:""}<td>${esc(i.source)}</td><td>${esc(upd(i))}</td></tr>`);
-  body.push(`<tr class="total"><td></td><td>Total</td><td class="n">${num(sum("value"))}</td>${prevYear?`<td class="n">${num(sum("previous"))}</td>`:""}<td></td><td></td></tr>`);
-  return `<section><h2>${title}</h2>`+table(head,body)+"</section>";
+  const head=["Item","Name","This year",...(prevYear?["Previous year","Change"]:[]),"Read from","Update"];
+  const body=rows.map(i=>`<tr class="entry"><td>${esc(i.code)}</td><td>${esc(i.name)}${i.guide?`<details><summary>Instruction</summary>${esc(i.guide).replace(/\n/g,"<br>")}</details>`:""}</td><td class="n">${num(i.value)}</td>${prevYear?`<td class="n">${num(i.previous)}</td><td class="n">${typeof i.value==="number"&&typeof i.previous==="number"?num(i.value-i.previous):""}</td>`:""}<td>${esc(i.source)}</td><td>${esc(upd(i))}</td></tr>`);
+  body.push(`<tr class="total"><td></td><td>Total</td><td class="n">${num(sum("value"))}</td>${prevYear?`<td class="n">${num(sum("previous"))}</td><td class="n">${num(sum("value")-sum("previous"))}</td>`:""}<td></td><td></td></tr>`);
+  return `<section><h2>${title} (${rows.length} items)</h2>`+table(head,body)+"</section>";
  }).join("");
 }
 let view="bs";
@@ -173,6 +175,35 @@ function wireRows(r){
   if(q(".drop"))q(".drop").onclick=()=>send("");
  });
 }
+const RNAME={R_1:"Total input",R_2:"Total output",R_3:"Gross value added",R_4:"Net value added",R_5:"Value added after rent and interest",R_6:"Total emoluments",R_7:"Profit",R_8:"Value added on ex-factory value",R_9:"Difference between the two value added figures",R_10:"Output to input ratio",R_11:"J12 column J to gross sales ratio",R_12:"E11 to E10 ratio",R_13:"Working capital",R_14:"Additions to fixed assets",R_15:"Total expenses (E15)"};
+const HEAD={C:"Fixed assets",D:"Working capital and loans",E:"Employment and labour cost",F:"Other expenses",G:"Other income",H:"Indigenous inputs",I:"Imported inputs",J:"Products and sales"};
+// which Block R figures look inconsistent, and the heads to check
+function faults(s){
+ const out={},n=k=>Number(s[k])||0,f=(k,why,heads)=>out[k]={why,heads};
+ if(!Object.keys(s).length)return out;
+ if(n("R_1")<=0)f("R_1","No input read","F, H, I");
+ if(n("R_2")<=0)f("R_2","Output is zero or negative","J, G, D (finished stock)");
+ if(n("R_3")<0)f("R_3","Input is more than output","J, G (output) or F, H, I (input)");
+ if(n("R_7")<0)f("R_7","Loss: confirm against the accounts","E, F, J");
+ if(s.R_10!=null&&n("R_10")<1)f("R_10","Output is less than input","J, F, H");
+ if(Math.abs(n("R_9"))>1000)f("R_9","The two value added figures differ","J column M, D (finished stock)");
+ if(n("R_13")<0)f("R_13","Current liabilities exceed current assets","D (D_8 to D_10, D_12 to D_14)");
+ return out;
+}
+function scrutinyHtml(s){
+ const bad=faults(s),show=v=>v==null?"":Number(v).toLocaleString("en-IN",{maximumFractionDigits:2});
+ return "<h2>Scrutiny (Block R)</h2>"+table(["Item","Heading","Value","Wrong head to check"],Object.entries(s).map(([k,v])=>
+  `<tr class="${bad[k]?"blink":""}"><td>${esc(k)}</td><td>${RNAME[k]||""}</td><td class="n">${show(v)}</td><td>${bad[k]?esc(`${bad[k].heads}: ${bad[k].why}`):""}</td></tr>`));
+}
+// blink every entry named in a check, and say which heads are affected
+function markWrong(r){
+ const norm=c=>String(c).replace(/_(open|close)$/,"").replace(/[_\s]/g,"").toUpperCase();
+ const codes=new Set(r.problems.map(p=>norm(p.item)));
+ document.querySelectorAll("#v-bs tr.entry,#v-pl tr.entry").forEach(t=>{if(codes.has(norm(t.cells[0].textContent)))t.classList.add("blink")});
+ const lines=r.problems.map(p=>{const h=/^([C-J])(_|$)/.exec(p.item);return `<p class="blink"><b>${h?`Head ${h[1]}, ${HEAD[h[1]]} (${esc(p.item)})`:esc(p.item)}</b>: ${esc(p.why)}</p>`});
+ lines.push(...Object.entries(faults(r.scrutiny||{})).map(([k,x])=>`<p class="blink"><b>${k}, ${RNAME[k]}</b>: ${x.why}. Check head ${x.heads}.</p>`));
+ if(lines.length)$("find").insertAdjacentHTML("beforebegin",`<section><h2>Inconsistent data</h2>${lines.join("")}</section>`);
+}
 function show(r){
  say(`${r.unit?r.unit+" · ":""}${r.file}: ${r.pages} pages read, ${r.items.length} items filled. ${r.note}`);
  const isBS=i=>/^[CD]_/.test(i.code)&&i.code!=="C_13_dep";
@@ -187,10 +218,10 @@ function show(r){
   if(r.hr.checks.length)h+="<h2>HR checks to review</h2>"+table(["Item","Problem"],r.hr.checks.map(g=>tr(g.item,g.why)))}
  const pairs=o=>Object.entries(o).map(([k,v])=>tr(k.replace(/_/g," "),v??""));
  h+="<h2>Derived profit and loss</h2><p>Items the scan did not fill count as zero, so verify before use.</p>"+table(["Line","Amount"],pairs(r.pl));
- h+="<h2>Scrutiny (Block R)</h2>"+table(["Item","Value"],pairs(r.scrutiny));
+ h+=scrutinyHtml(r.scrutiny||{});
  pl+=h;
  const tab=(v,label)=>`<button role="tab" data-v="${v}">${label}</button>`;
- $("out").innerHTML=(r.unit?`<h2>${esc(r.unit)}</h2>`:"")+'<div class="actions"><button id="xl">Download Excel</button><button id="pdf">Save as PDF</button><button id="dl">Download result</button><button id="seen">Show picked data</button></div>'
+ $("out").innerHTML=(r.unit?`<h2>${esc(r.unit)}</h2>`:"")+table(["Last file","Pages","Items filled","Rows not matched","Checks"],[tr(r.file,r.pages,r.items.length,r.unmatched.length,r.problems.length)])+'<div class="actions"><button id="xl">Download Excel</button><button id="pdf">Save as PDF</button><button id="dl">Download result</button><button id="seen">Show picked data</button></div>'
   +`<div class="tabs" role="tablist">${tab("bs","Balance Sheet")}${tab("pl","Profit &amp; Loss")}${tab("cmp","Accounts vs HR")}${tab("todo",`Needs attention (${r.unmatched.filter(g=>FIN.test(g.item)&&!MEMO.test(g.item)&&!(r.manual||{})[g.item]).length+r.problems.length})`)}</div>`
   +'<input id="find" type="search" placeholder="Search item or name" aria-label="Search entries">'
   +`<div class="view" id="v-bs">${bs}</div><div class="view" id="v-pl">${pl}</div><div class="view" id="v-cmp">${reviewHtml(r)}</div><div class="view" id="v-todo">${todo||"<p>Nothing needs attention.</p>"}</div>`;
@@ -198,10 +229,30 @@ function show(r){
  $("find").oninput=e=>{const q=e.target.value.toLowerCase();
   document.querySelectorAll("tr.entry").forEach(t=>t.hidden=!t.textContent.toLowerCase().includes(q));
   document.querySelectorAll("tr.total").forEach(t=>t.hidden=!!q)};
- wireRows(r);pick(view);
+ wireRows(r);pick(view);markWrong(r);
  $("seen").onclick=()=>popup(r);
  $("xl").onclick=()=>excel(r);$("pdf").onclick=()=>pdf(r);
  $("dl").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(r,null,1)],{type:"application/json"}));a.download=fileName(r)+".json";a.click()};
+}
+const safe=u=>u.replace(/[^\p{L}\p{N}_ .&()-]/gu,"_").replace(/^[ .]+|[ .]+$/g,"").slice(0,80);
+const link=n=>"?unit="+encodeURIComponent(n);
+let own=safe(new URLSearchParams(location.search).get("unit")||"");
+async function unitTable(){
+ const box=$("units");box.innerHTML="<h2>Units</h2><p>Loading…</p>";
+ try{const list=await (await fetch("/units")).json();
+  const rows=await Promise.all(list.map(async n=>{const r=await (await fetch("/unit?name="+encodeURIComponent(n))).json();
+   return `<tr><td>${esc(n)}</td><td class="n">${(r.items||[]).length}</td><td class="n">${(r.problems||[]).length}</td><td><a href="${link(n)}" target="_blank" rel="noopener">Open ${esc(n)}</a></td></tr>`}));
+  box.innerHTML="<h2>Units</h2>"+(rows.length?table(["Unit name","Items filled","Checks","Link"],rows):"<p>No saved units yet.</p>")+'<p><a href="/" target="_blank" rel="noopener">Start a new unit</a></p>';
+ }catch(e){box.innerHTML="<p class=\"bad\">Could not load the unit list.</p>"}
+}
+async function openOwn(){
+ if(!own)return;
+ $("unit").value=own;document.title=own+" · ASI schedule";
+ try{const res=await fetch("/unit?name="+encodeURIComponent(own));
+  if(res.ok)show(await res.json());
+  const s=await (await fetch("/status"+link(own))).json();
+  if(s.state==="queued"||s.state==="running")poll();
+ }catch(e){say("Cannot reach the server. Check the terminal, then refresh.",true)}
 }
 async function units(){
  try{const list=await (await fetch("/units")).json();
@@ -213,8 +264,9 @@ $("saved").onchange=async()=>{const n=$("saved").value;if(!n)return;
  $("unit").value=n;show(await res.json());$("saved").hidden=true;
 };
 async function poll(){
- try{const s=await (await fetch("/status")).json();
+ try{const s=await (await fetch("/status"+link(own))).json();
   const g=s.progress||{},run=s.state==="running";$("bar").hidden=!run;
+  if(s.state==="queued"){say(`${s.file}: waiting, two other scans are running`);await new Promise(r=>setTimeout(r,2000));return poll()}
   if(run){
    if(!g.total){$("bar").removeAttribute("value");say(`${s.file}: uploaded, preparing pages…`)}
    else{$("bar").max=g.total;$("bar").value=g.done;
@@ -227,7 +279,9 @@ async function poll(){
 const upload=kind=>async e=>{
  const files=[...e.target.files];if(!files.length)return;const unit=$("unit").value.trim();
  if(!unit){e.target.value="";return say("Enter the unit name first, then choose the file.",true)}
+ if(own&&safe(unit)!==own){e.target.value="";say("This page belongs to "+own+". ",true);$("msg").insertAdjacentHTML("beforeend",`<a href="/" target="_blank" rel="noopener">Open a new page for another unit</a>`);return}
  if([...$("saved").options].some(o=>o.text===unit)&&!confirm(kind?"Update HR data for "+unit+"? Accounts figures stay.":"Update the saved result for "+unit+"? Matching entries stay; changed and new ones are loaded.")){e.target.value="";return}$("out").innerHTML="";
+ own=safe(unit);history.replaceState(null,"",link(own));
  // balance sheet files are read last, so their figures win over the same item from another file
  files.sort((a,b)=>/balance/i.test(a.name)-/balance/i.test(b.name));
  const factor=kind?"":$("factor").value;
@@ -243,6 +297,6 @@ const upload=kind=>async e=>{
 $("file").onchange=upload("");$("hrfile").onchange=upload("hr");
 let taps=0,last=0;
 $("title").onclick=()=>{const t=Date.now();taps=t-last<600?taps+1:1;last=t;
- if(taps===3){taps=0;const s=$("saved");s.hidden=!s.hidden;if(!s.hidden){s.value="";units()}}};
-units();poll();
+ if(taps===3){taps=0;const box=$("units");box.hidden=!box.hidden;if(!box.hidden)unitTable()}};
+units();openOwn();
 </script></body></html>

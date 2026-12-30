@@ -14,17 +14,24 @@ UNITS = "data/results/units"
 def safe(unit):
     """A unit name usable as a file name; no folders can be reached through it."""
     return re.sub(r"[^\w .&()-]", "_", unit).strip(" .")[:80]
-job = {"state": "idle"}
+jobs = {}                               # unit name -> its own job
 lock = threading.Lock()
+slots = threading.BoundedSemaphore(2)   # scans running together; the rest wait
+BUSY = ("queued", "running")
 
-def work(path, name, unit, factor=None):
+def run_job(job, target, *args):
+    with slots:
+        job["state"] = "running"
+        target(job, *args)
+
+def work(job, path, name, unit, factor=None):
     try:
         from pipeline import run, ENTRIES
         import base
         try:
-            r, note = run(path, unit=unit, factor=factor), ""
+            r, note = run(path, unit=unit, factor=factor, progress=job["progress"]), ""
         except (ImportError, ValueError, OSError) as e:   # clean-up failed: scan the original
-            r, note = run(path, unit=unit, refine=False, factor=factor), f"Page clean-up skipped: {e}"
+            r, note = run(path, unit=unit, refine=False, factor=factor, progress=job["progress"]), f"Page clean-up skipped: {e}"
         V, filled, gaps = r["V"], r["fill"]["filled"], r["fill"]["gaps"]
         items = [{"code": c, "name": ENTRIES.get(c.split("_close")[0], {}).get("name", ""),
                   "value": v["value"], "source": v["source"]}
@@ -56,13 +63,12 @@ def work(path, name, unit, factor=None):
                 result["unmatched"] = fresh
             result = learned.reuse(unit, result, placed, read)
         with open(saved, "w") as f: json.dump(result, f, default=str)
-        with open(LAST, "w") as f: json.dump(result, f, default=str)
         job.update(state="done", result=result)
     except Exception as e:
         traceback.print_exc()
         job.update(state="error", error=str(e))
 
-def work_hr(path, name, unit):
+def work_hr(job, path, name, unit):
     """HR upload: only the unit's HR part changes; accounts figures stay as saved."""
     try:
         import hr
@@ -70,13 +76,14 @@ def work_hr(path, name, unit):
         old = {}
         if os.path.isfile(saved):
             with open(saved) as f: old = json.load(f)
-        data = hr.update(old.get("hr"), hr.parse(hr.grid(path)))
+        with scan_bridge.ENGINE:
+            grid = hr.grid(path)
+        data = hr.update(old.get("hr"), hr.parse(grid))
         result = {"unit": unit, "pages": 0, "items": [], "unmatched": [], "problems": [],
                   "pl": {}, "scrutiny": {}, **old, "file": name, "note": "HR data loaded."}
         result["hr"] = hr.compare(data, result["items"])
         os.makedirs(UNITS, exist_ok=True)
         with open(saved, "w") as f: json.dump(result, f, default=str)
-        with open(LAST, "w") as f: json.dump(result, f, default=str)
         job.update(state="done", result=result)
     except Exception as e:
         traceback.print_exc()
@@ -111,9 +118,9 @@ class H(BaseHTTPRequestHandler):
         if p == "/":
             with open("index.html", "rb") as f: return self.send(f.read(), "text/html; charset=utf-8")
         if p == "/status":
-            if job["state"] == "idle" and os.path.exists(LAST):
-                with open(LAST) as f: return self.send({"state": "done", "result": json.load(f)})
-            return self.send(dict(job, progress=scan_bridge.PROGRESS))
+            from urllib.parse import urlparse, parse_qs
+            unit = safe(parse_qs(urlparse(self.path).query).get("unit", [""])[0])
+            return self.send(jobs.get(unit, {"state": "idle"}))
         if p == "/codes": return self.send(manual.codes())
         if p == "/units":
             names = sorted(n[:-5] for n in os.listdir(UNITS) if n.endswith(".json")) if os.path.isdir(UNITS) else []
@@ -137,13 +144,13 @@ class H(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(size))
             with lock:
-                if job["state"] == "running": return self.send({"error": "Wait for the scan to finish."}, code=409)
+                if jobs.get(unit, {}).get("state") in BUSY: return self.send({"error": "Wait for the scan to finish."}, code=409)
                 with open(saved) as f: result = json.load(f)
                 result = manual.assign(result, str(body["row"]), str(body.get("code", "")), body.get("value") or 0)
                 learned.remember(unit, str(body["row"]), str(body.get("code", "")))
                 for path in (saved, LAST):
                     with open(path, "w") as f: json.dump(result, f, default=str)
-                if job.get("result"): job["result"] = result
+                if jobs.get(unit, {}).get("result"): jobs[unit]["result"] = result
         except (ValueError, KeyError, TypeError) as e:
             return self.send({"error": str(e)}, code=400)
         self.send(result)
@@ -164,14 +171,15 @@ class H(BaseHTTPRequestHandler):
         factor = parse_qs(urlparse(self.path).query).get("factor", [""])[0]
         factor = int(factor) if factor in ("1", "1000", "100000", "10000000") else None
         with lock:
-            if job["state"] == "running":
-                return self.send({"error": "A scan is already running."}, code=409)
-            job.clear(); job.update(state="running", file=name)
-            scan_bridge.PROGRESS.update(done=0, total=0)
+            if jobs.get(unit, {}).get("state") in BUSY:
+                return self.send({"error": "A scan is already running for this unit."}, code=409)
+            job = jobs[unit] = {"state": "queued", "file": name, "unit": unit,
+                                "progress": {"done": 0, "total": 0}}
         os.makedirs("data/samples", exist_ok=True)
-        path = "data/samples/" + ("hr" if is_hr else "upload") + ext
+        path = f"data/samples/{'hr' if is_hr else 'up'}-{unit}{ext}"
         with open(path, "wb") as f: f.write(self.rfile.read(size))
-        threading.Thread(target=work_hr if is_hr else work, args=(path, name, unit) + (() if is_hr else (factor,)), daemon=True).start()
+        args = (path, name, unit) + (() if is_hr else (factor,))
+        threading.Thread(target=run_job, args=(job, work_hr if is_hr else work) + args, daemon=True).start()
         self.send(job)
 
 if __name__ == "__main__":

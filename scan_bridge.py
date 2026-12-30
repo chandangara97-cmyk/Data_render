@@ -4,22 +4,27 @@ Does NOT modify, wrap, reimplement or re-parse mineru_scan.
 """
 import os
 import tempfile
+import threading
 import mineru_scan   # untouched
 
-PROGRESS = {"done": 0, "total": 0}   # read by server.py
+# the OCR model and pdfium are not safe to use from two threads at once
+ENGINE = threading.RLock()
 
 
-def pages(path):
+def pages(path, progress=None):
     """Scan a PDF one page at a time, so progress can be shown."""
+    PROGRESS = {} if progress is None else progress   # one per job
     if not str(path).lower().endswith(".pdf"):
         PROGRESS.update(done=0, total=1)
-        out = mineru_scan.scan(path)
+        with ENGINE:
+            out = mineru_scan.scan(path)
         PROGRESS.update(done=len(out), total=len(out))
         return out
     import pypdfium2, textlayer
     text = textlayer.read(path)
-    pdf = pypdfium2.PdfDocument(str(path))
-    total, out = len(pdf), []
+    with ENGINE:
+        pdf = pypdfium2.PdfDocument(str(path))
+        total, out = len(pdf), []
     PROGRESS.update(done=0, total=total)
     try:
         with tempfile.TemporaryDirectory() as folder:
@@ -27,19 +32,21 @@ def pages(path):
                 if text[i] is not None:
                     out.append(text[i]); PROGRESS["done"] = i + 1
                     continue
-                one = pypdfium2.PdfDocument.new()
-                one.import_pages(pdf, [i])
                 name = os.path.join(folder, f"page{i + 1}.pdf")
-                one.save(name)
-                one.close()
                 try:
-                    found = mineru_scan.scan(name)
+                    with ENGINE:   # held for one page, so other units move on in between
+                        one = pypdfium2.PdfDocument.new()
+                        one.import_pages(pdf, [i])
+                        one.save(name)
+                        one.close()
+                        found = mineru_scan.scan(name)
                 except Exception as e:
                     raise RuntimeError(f"Page {i + 1} of {total}: {e}") from e
                 out.append([block for page in found for block in page])
                 PROGRESS["done"] = i + 1
     finally:
-        pdf.close()
+        with ENGINE:
+            pdf.close()
     return out
 
 def as_text(pages_):

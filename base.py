@@ -1,5 +1,5 @@
 """ASI base instructions from Firebase Realtime Database, with a bundled copy as fallback."""
-import json, os, re, urllib.request
+import json, os, re, threading, urllib.request
 
 URL  = os.environ.get("FIREBASE_URL", "https://asi-25-26-default-rtdb.firebaseio.com").rstrip("/")
 NODE, FILE = "asi_2025_26", "data/base.json"
@@ -17,7 +17,9 @@ def load():
             with urllib.request.urlopen(url, timeout=15) as r:
                 data[k] = json.load(r)
             if not data[k]: raise ValueError(f"{k} is empty")
-        with open(FILE, "w", encoding="utf-8") as f: json.dump(data, f, ensure_ascii=False)
+        temp = f"{FILE}.{threading.get_ident()}.tmp"   # two scans may save at once
+        with open(temp, "w", encoding="utf-8") as f: json.dump(data, f, ensure_ascii=False)
+        os.replace(temp, FILE)
         return data, "Firebase"
     except (OSError, ValueError) as e:
         print("Firebase not read, using", FILE, "-", e)
