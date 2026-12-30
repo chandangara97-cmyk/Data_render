@@ -82,7 +82,22 @@ def work_hr(path, name, unit):
         traceback.print_exc()
         job.update(state="error", error=str(e))
 
+# Local only by default. Opening it to other devices needs a password.
+HOST = os.environ.get("ASI_HOST", "127.0.0.1")
+PASSWORD = os.environ.get("ASI_PASSWORD", "")
+
 class H(BaseHTTPRequestHandler):
+    def parse_request(self):
+        if not super().parse_request(): return False
+        import base64, hmac
+        want = "Basic " + base64.b64encode(f"asi:{PASSWORD}".encode()).decode()
+        if not PASSWORD or hmac.compare_digest(self.headers.get("Authorization", "").encode(), want.encode()):
+            return True
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="ASI Portal"')
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return False
     def send(self, body, kind="application/json", code=200):
         if not isinstance(body, bytes): body = json.dumps(body, default=str).encode()
         self.send_response(code)
@@ -143,7 +158,7 @@ class H(BaseHTTPRequestHandler):
         if not unit: return self.send({"error": "Enter the unit name first."}, code=400)
         ext = os.path.splitext(name)[1].lower()
         is_hr = parse_qs(urlparse(self.path).query).get("kind", [""])[0] == "hr"
-        allowed = (".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff") + ((".xls", ".xlsx") if is_hr else ())
+        allowed = (".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff") + ((".xls", ".xlsx", ".docx") if is_hr else ())
         if ext not in allowed or not 0 < size <= 50_000_000:
             return self.send({"error": "Choose a PDF or image (or Excel for HR) under 50 MB."}, code=400)
         with lock:
@@ -159,4 +174,6 @@ class H(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     print(f"ASI Portal running on port {PORT}")
-    ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
+    if HOST != "127.0.0.1" and len(PASSWORD) < 8:
+        raise SystemExit("Set ASI_PASSWORD (8 characters or more) before opening the server to other devices.")
+    ThreadingHTTPServer((HOST, PORT), H).serve_forever()

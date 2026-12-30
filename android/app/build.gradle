@@ -1,0 +1,6 @@
+plugins { id 'com.android.application' version '8.5.2' }
+android {
+    namespace 'in.asi.portal'
+    compileSdk 34
+    defaultConfig { applicationId 'in.asi.portal'; minSdk 24; targetSdk 34; versionCode 1; versionName '1.0' }
+}

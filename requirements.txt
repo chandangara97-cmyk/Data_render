@@ -9,3 +9,4 @@ numpy
 img2pdf
 pytest
 pdfplumber
+python-docx>=1.1

@@ -2,6 +2,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>ASI schedule from scan</title>
 <link href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@600;700&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
 <style>
+.side{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px}.side section{overflow-x:auto;min-width:0}
 :root{--ink:#172a46;--paper:#fffdf8;--bg:#e4ebe4;--rule:#a9c0b2;--green:#215b49;--red:#b3362b}
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;font:15px/1.55 "IBM Plex Sans","Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
@@ -34,7 +35,7 @@ tr.total td{font-weight:600;border-bottom:4px double var(--ink)}
 @media print{#pop,header,button,#bar,#find,summary,details,.tabs,.actions{display:none!important}.view{display:block!important;border:0;padding:0}body{background:#fff;font-size:11px}main{max-width:none;padding:0}.scroll{overflow:visible}tr{break-inside:avoid}h2{break-after:avoid}}
 </style></head><body>
 <header><h1 id="title">ASI schedule from scan</h1>
-<input id="unit" placeholder="Unit name" aria-label="Unit name"><select id="saved" aria-label="Saved units" hidden></select><label class="btn">Upload scan<input id="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff"></label><label class="btn">Upload HR data<input id="hrfile" type="file" accept=".xls,.xlsx,.pdf,.png,.jpg,.jpeg,.tif,.tiff"></label></header>
+<input id="unit" placeholder="Unit name" aria-label="Unit name"><select id="saved" aria-label="Saved units" hidden></select><label class="btn">Upload scan<input id="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff"></label><label class="btn">Upload HR data<input id="hrfile" type="file" accept=".docx,.xls,.xlsx,.pdf,.png,.jpg,.jpeg,.tif,.tiff"></label></header>
 <main><p id="msg" role="status">Upload a balance sheet and P&amp;L scan to begin.</p><progress id="bar" style="width:100%" hidden></progress><div id="out"></div></main>
 <dialog id="pop" aria-labelledby="poptitle"><div><h2 id="poptitle"></h2></div><div id="popbody"></div>
 <div><button id="popclose">Close</button><button id="popmap">Show what needs attention</button></div></dialog>
@@ -49,6 +50,43 @@ const say=(t,bad)=>{$("msg").textContent=t;$("msg").className=bad?"bad":""};
 const fileName=r=>(r.unit||r.file||"result").replace(/[\\/:*?"<>|]/g,"_");
 const upd=i=>i.status?i.status+(i.was?" (was: "+i.was+")":""):"";
 const hrHead=["Item","Name","Man-days manufacturing","Man-days non-manufacturing","Man-days paid","Wages","Update"];
+// Accounts and HR side by side, with queries to put to the factory
+function review(r){
+ const hr=r.hr,num=v=>Number(v)||0,f=v=>v==null?"":Number(v).toLocaleString("en-IN",{maximumFractionDigits:0});
+ const item=c=>r.items.find(i=>i.code===c),val=c=>item(c)?num(item(c).value):null;
+ const sum=cs=>{const v=cs.map(val).filter(x=>x!=null);return v.length?v.reduce((a,b)=>a+b,0):null};
+ const acc=[],hrf=[],cmp=[],q=[];
+ for(const [c,n] of [["D_1","Raw material stock"],["D_6","Finished goods"],["D_8","Cash and bank"],["D_9","Sundry debtors"],["D_12","Sundry creditors"],["D_13","Short-term loans"]]){
+  const i=item(c);if(!i)continue;const now=num(i.value),was=num(i.previous),ch=was?(now-was)/Math.abs(was)*100:null;
+  acc.push([n,f(i.previous),f(now),ch==null?"":ch.toFixed(0)+"%"]);
+  if(ch!=null&&Math.abs(ch)>25)q.push(`${n} moved from ₹${f(was)} to ₹${f(now)} (${ch.toFixed(0)}%). State the reason.`)}
+ const books={wages:sum(["E_4","E_5","E_7","E_8"]),bonus:val("E_11"),pf:val("E_12")};
+ for(const [n,v] of [["Wages and salaries",books.wages],["Bonus",books.bonus],["PF and other funds",books.pf],["Interest paid",val("F_10")]])if(v!=null)acc.push([n,"",f(v),""]);
+ if(!r.items.length)q.push("Upload the balance sheet and profit and loss account of this unit.");
+ if(!hr){q.push("Upload the man-day and wage record of this unit.");return{acc,hrf,cmp,q}}
+ let worked=0,paid=0,contract=0;
+ for(const [c,n,m,o,p,w] of hr.rows){const d=num(m)+num(o);worked+=d;paid+=num(p);if(c==="E_5")contract+=num(p);
+  if(!num(p)&&!num(w))continue;const rate=num(w)&&num(p)?num(w)/num(p):null;
+  hrf.push([n,d?f(d):"not split",f(p),f(w),rate?f(rate):""]);
+  if(rate&&num(p)>500&&Number.isInteger(rate)&&rate%50===0)q.push(`${n}: wages are exactly ₹${f(rate)} for every day paid. Confirm from the wage register that these are actual payments.`);
+  if(!num(w))q.push(`${n}: ${f(p)} days paid but no wages given. State the amount.`)}
+ if(hr.part2){const days=hr.part2.reduce((a,x)=>a+num(x[1]),0),man=hr.part2.reduce((a,x)=>a+num(x[2]),0),ab=hr.part2.reduce((a,x)=>a+num(x[3]),0);
+  if(days)hrf.push(["Average direct workers a day",f(man/days),"","",""]);
+  if(man&&ab/man<0.005)q.push(`Only ${f(ab)} days of absence against ${f(man)} man-days worked. Confirm from the attendance register.`)}
+ if(paid&&contract)hrf.push(["Contract share of days paid",(contract/paid*100).toFixed(0)+"%","","",""]);
+ for(const [n,a,h] of [["Wages and salaries",books.wages,hr.wages],["PF and other funds",books.pf,hr.pf]]){
+  if(a==null&&!h)continue;const d=a!=null&&h?h-a:null;
+  cmp.push([n,a==null?"not found":f(a),h?f(h):"not found",d==null?"":f(d)]);
+  if(d!=null&&Math.abs(d)>Math.max(1,a*0.01))q.push(`${n}: HR record shows ₹${f(h)}, accounts show ₹${f(a)}. Reconcile the difference of ₹${f(Math.abs(d))}.`);
+  else if(d==null&&r.items.length)q.push(`${n}: found in only one of the two records. Supply the other figure.`)}
+ if(books.bonus!=null&&books.wages&&books.bonus>0.2*books.wages)q.push("Bonus is more than 20% of wages. Give remarks.");
+ for(const c of hr.checks)if(c.item!=="Wages vs accounts")q.push(`${c.item}: ${c.why}`);
+ return{acc,hrf,cmp,q}}
+function reviewHtml(r){const v=review(r),part=(h,head,rows)=>`<section><h2>${h}</h2>`+(rows.length?table(head,rows.map(x=>tr(...x))):"<p>No figures yet.</p>")+"</section>";
+ return `<div class="side">${part("Balance sheet and accounts",["Figure","Opening","Closing / year","Change"],v.acc)}${part("HR data",["Line","Man-days worked","Days paid","Wages","Per day"],v.hrf)}</div>`
+ +part("Where the two meet",["Figure","Accounts","HR","HR minus accounts"],v.cmp)
+ +part("Queries for the factory",["No.","Query"],v.q.map((t,i)=>[i+1,t]))}
+const p2Head=["Month","Scheduled days","Man-days worked","Absent","Workers first day","Workers last day"];
 const hrRows=h=>h.rows.map(x=>[...x,h.status?.[x[0]]||""]);
 function excel(r){
  if(!window.XLSX)return say("Excel library did not load. Check the internet connection and refresh.",true);
@@ -59,7 +97,7 @@ function excel(r){
  add("Checks",[["Item","Problem"],...r.problems.map(g=>[g.item,g.why])]);
  add("Profit and loss",[["Line","Amount"],...Object.entries(r.pl)]);
  add("Scrutiny",[["Item","Value"],...Object.entries(r.scrutiny).map(([k,v])=>[k,v&&typeof v==="object"?JSON.stringify(v):v])]);
- if(r.hr){add("Block E (HR)",[hrHead,...hrRows(r.hr)]);add("HR checks",[["Item","Problem"],...r.hr.checks.map(g=>[g.item,g.why])])}
+ if(r.hr){add("Block E (HR)",[hrHead,...hrRows(r.hr)]);add("Queries",[["No.","Query"],...review(r).q.map((t,i)=>[i+1,t])]);if(r.hr.part2)add("Part II",[p2Head,...r.hr.part2]);add("HR checks",[["Item","Problem"],...r.hr.checks.map(g=>[g.item,g.why])])}
  XLSX.writeFile(wb,fileName(r)+".xlsx");
 }
 function pdf(r){
@@ -145,6 +183,7 @@ function show(r){
  if(r.problems.length)h+="<h2>Checks to review</h2>"+table(["Item","Problem"],r.problems.map(g=>tr(g.item,g.why)));
  const todo=h;h="";
  if(r.hr){h+="<h2>Block E from HR data</h2>"+table(hrHead,hrRows(r.hr).map(x=>tr(...x.map(v=>v??""))));
+  if(r.hr.part2)h+="<h2>Part II by month</h2>"+table(p2Head,r.hr.part2.map(x=>tr(...x.map(v=>v??""))));
   if(r.hr.checks.length)h+="<h2>HR checks to review</h2>"+table(["Item","Problem"],r.hr.checks.map(g=>tr(g.item,g.why)))}
  const pairs=o=>Object.entries(o).map(([k,v])=>tr(k.replace(/_/g," "),v??""));
  h+="<h2>Derived profit and loss</h2><p>Items the scan did not fill count as zero, so verify before use.</p>"+table(["Line","Amount"],pairs(r.pl));
@@ -152,9 +191,9 @@ function show(r){
  pl+=h;
  const tab=(v,label)=>`<button role="tab" data-v="${v}">${label}</button>`;
  $("out").innerHTML=(r.unit?`<h2>${esc(r.unit)}</h2>`:"")+'<div class="actions"><button id="xl">Download Excel</button><button id="pdf">Save as PDF</button><button id="dl">Download result</button><button id="seen">Show picked data</button></div>'
-  +`<div class="tabs" role="tablist">${tab("bs","Balance Sheet")}${tab("pl","Profit &amp; Loss")}${tab("todo",`Needs attention (${r.unmatched.filter(g=>FIN.test(g.item)&&!MEMO.test(g.item)&&!(r.manual||{})[g.item]).length+r.problems.length})`)}</div>`
+  +`<div class="tabs" role="tablist">${tab("bs","Balance Sheet")}${tab("pl","Profit &amp; Loss")}${tab("cmp","Accounts vs HR")}${tab("todo",`Needs attention (${r.unmatched.filter(g=>FIN.test(g.item)&&!MEMO.test(g.item)&&!(r.manual||{})[g.item]).length+r.problems.length})`)}</div>`
   +'<input id="find" type="search" placeholder="Search item or name" aria-label="Search entries">'
-  +`<div class="view" id="v-bs">${bs}</div><div class="view" id="v-pl">${pl}</div><div class="view" id="v-todo">${todo||"<p>Nothing needs attention.</p>"}</div>`;
+  +`<div class="view" id="v-bs">${bs}</div><div class="view" id="v-pl">${pl}</div><div class="view" id="v-cmp">${reviewHtml(r)}</div><div class="view" id="v-todo">${todo||"<p>Nothing needs attention.</p>"}</div>`;
  document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>pick(b.dataset.v));
  $("find").oninput=e=>{const q=e.target.value.toLowerCase();
   document.querySelectorAll("tr.entry").forEach(t=>t.hidden=!t.textContent.toLowerCase().includes(q));

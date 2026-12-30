@@ -1,0 +1,24 @@
+name: Build exe and apk
+on: workflow_dispatch
+jobs:
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install pyinstaller==6.11.1
+      - run: pyinstaller --onefile --name ASIPortal --add-data "*.py;app" --add-data "index.html;app" --add-data "requirements.txt;app" --add-data "data/*.json;app/data" --add-data "asi;app/asi" --hidden-import getpass --hidden-import webbrowser launcher.py
+      - uses: actions/upload-artifact@v4
+        with: {name: ASIPortal-windows, path: dist/ASIPortal.exe}
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "17"}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: "8.7"}
+      - run: gradle -p android assembleDebug
+      - uses: actions/upload-artifact@v4
+        with: {name: ASIPortal-android, path: android/app/build/outputs/apk/debug/app-debug.apk}
