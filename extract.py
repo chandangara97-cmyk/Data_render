@@ -72,14 +72,18 @@ def _split_row(cells):
             return [name] + tail + cells[i+1:]
     return None
 
+_GLUED = re.compile(r"^\d{1,2}\s+(\(?-?\d{1,3}(?:,\d{2,3})+(?:\.\d+)?\)?)$")
+
 def _amounts(cells):
     """(current year, previous year). Indian statements print current year first."""
-    found = [str(c).strip().replace(" ", "") for c in (cells or [])[1:]]
+    # "18 8,03,891.66": note number and amount read into one cell; keep the amount
+    found = [_GLUED.sub(r"\1", str(c).strip()).replace(" ", "") for c in (cells or [])[1:]]
     dash = ("-", "\u2013", "\u2014")
     found = [x for x in found if x in dash or _NUM.match(x)]
     note = len(found) > 1 and bool(re.fullmatch(r"\d{1,2}", found[0]))   # a dash is nil, not a note number
     found = ["0" if x in dash else x for x in found]
-    if note:
+    # a lone 1-2 digit figure is the note number of a row whose amounts were not read
+    if note or (len(found) == 1 and re.fullmatch(r"[1-9]\d?", found[0])):
         found = found[1:]
     vals = [-float(s[1:-1].replace(",", "")) if s.startswith("(")
             else float(s.replace(",", "")) for s in found[-2:]]
@@ -111,7 +115,7 @@ _NOT_ASI = re.compile(r"^(?:add:?\s*|less:?\s*)?(?:profit (?:before|after) tax|p
                       r"inventories$|other income$|charity|corporate social|fine (?:&|and) penalty|fine on late|bad debts?|"
                       r"preliminary exp|amount written off|weighted average|timing difference|opening balance of deferred)", re.I)
 
-def extract(pages):
+def extract(pages, factor=None):
     pl_rows, bs, notes, raw = [], {}, {}, []
     skipped, cash_flow, face, meta = 0, False, False, {}
     texts = []
@@ -169,8 +173,8 @@ def extract(pages):
                 pl_rows.append({"particulars": label, "amount": amt,
                                 "prev": prev, "key": None, "destination": None, **tag})
     text = " ".join(raw + texts).lower()
-    unit = next((f for p, f in ((r"in (?:lakh|lac)s?\b", 100000), (r"in crores?\b", 10000000),
-                 (r"in thousands?\b", 1000)) if re.search(p, text)), 1)
+    unit = factor or next((f for p, f in ((r"in (?:lakh|lac)s?\b|(?:rs\.?|inr|\u20b9|amounts?|figures)\s*(?:in\s*)?(?:lakh|lac)s?\b", 100000), (r"in crores?\b|(?:rs\.?|inr|\u20b9|amounts?|figures)\s*(?:in\s*)?crores?\b", 10000000),
+                 (r"in thousands?\b|(?:rs\.?|inr|\u20b9)\s*(?:in\s*)?['\u2018\u2019`\"]\s*000\b", 1000)) if re.search(p, text)), 1)
     if unit != 1:
         up = lambda x: None if x is None else round(x * unit, 2)
         for r in pl_rows:

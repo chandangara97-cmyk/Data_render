@@ -17,14 +17,14 @@ def safe(unit):
 job = {"state": "idle"}
 lock = threading.Lock()
 
-def work(path, name, unit):
+def work(path, name, unit, factor=None):
     try:
         from pipeline import run, ENTRIES
         import base
         try:
-            r, note = run(path, unit=unit), ""
+            r, note = run(path, unit=unit, factor=factor), ""
         except (ImportError, ValueError, OSError) as e:   # clean-up failed: scan the original
-            r, note = run(path, unit=unit, refine=False), f"Page clean-up skipped: {e}"
+            r, note = run(path, unit=unit, refine=False, factor=factor), f"Page clean-up skipped: {e}"
         V, filled, gaps = r["V"], r["fill"]["filled"], r["fill"]["gaps"]
         items = [{"code": c, "name": ENTRIES.get(c.split("_close")[0], {}).get("name", ""),
                   "value": v["value"], "source": v["source"]}
@@ -32,8 +32,8 @@ def work(path, name, unit):
         for i in items:
             i["previous"] = V.get(i["code"] + "_open") if i["code"].startswith("D_") else None
         for i in items:
-            name, i["guide"] = base.guide(r["base"], i["code"])
-            i["name"] = i["name"] or name
+            label, i["guide"] = base.guide(r["base"], i["code"])
+            i["name"] = i["name"] or label
         note = f"{note} Instructions: {r['source']}.".strip()
         unmatched = [g for g in gaps if "no item matched" in g["why"] or "asset schedule" in g["why"]]
         n = r["extracted"].get("skipped", 0)
@@ -161,6 +161,8 @@ class H(BaseHTTPRequestHandler):
         allowed = (".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff") + ((".xls", ".xlsx", ".docx") if is_hr else ())
         if ext not in allowed or not 0 < size <= 50_000_000:
             return self.send({"error": "Choose a PDF or image (or Excel for HR) under 50 MB."}, code=400)
+        factor = parse_qs(urlparse(self.path).query).get("factor", [""])[0]
+        factor = int(factor) if factor in ("1", "1000", "100000", "10000000") else None
         with lock:
             if job["state"] == "running":
                 return self.send({"error": "A scan is already running."}, code=409)
@@ -169,7 +171,7 @@ class H(BaseHTTPRequestHandler):
         os.makedirs("data/samples", exist_ok=True)
         path = "data/samples/" + ("hr" if is_hr else "upload") + ext
         with open(path, "wb") as f: f.write(self.rfile.read(size))
-        threading.Thread(target=work_hr if is_hr else work, args=(path, name, unit), daemon=True).start()
+        threading.Thread(target=work_hr if is_hr else work, args=(path, name, unit) + (() if is_hr else (factor,)), daemon=True).start()
         self.send(job)
 
 if __name__ == "__main__":

@@ -14,14 +14,14 @@ from asi.derive_pl import derive_pl, reconcile_to_book
 ENTRIES  = json.load(open("data/entries.json"))
 BLOCKCHK = json.load(open("data/blockChecks.json"))
 
-def run(path, unit=None, book_pl=None, scale=1, refine=True, reorder=None):
+def run(path, unit=None, book_pl=None, scale=1, refine=True, reorder=None, factor=None):
     # clean-up turns pages into images, which would discard a text layer
     if refine and path.lower().endswith(".pdf"):
         refine = all(p is None for p in textlayer.read(path))
     if refine:
         path = refine_pdf(path, reorder=reorder) if path.lower().endswith(".pdf") else path
     pages = scan_pages(path)
-    ext = extract(pages)
+    ext = extract(pages, factor)
     rules, source = base.load()
     match = make_matcher(BLOCKCHK, "data/synonyms.json", rules["synonyms"])
     place = base.placer(rules)
