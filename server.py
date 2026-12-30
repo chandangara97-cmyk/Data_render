@@ -34,7 +34,8 @@ def work(job, path, name, unit, factor=None):
             r, note = run(path, unit=unit, refine=False, factor=factor, progress=job["progress"]), f"Page clean-up skipped: {e}"
         V, filled, gaps = r["V"], r["fill"]["filled"], r["fill"]["gaps"]
         items = [{"code": c, "name": ENTRIES.get(c.split("_close")[0], {}).get("name", ""),
-                  "value": v["value"], "source": v["source"]}
+                  "value": v["value"], "source": v["source"],
+                  "lines": r["fill"]["lines"].get(c, [])}
                  for c, v in filled.items() if not c.endswith(("_open", "_close"))]
         for i in items:
             i["previous"] = V.get(i["code"] + "_open") if i["code"].startswith("D_") else None
@@ -47,7 +48,7 @@ def work(job, path, name, unit, factor=None):
         if n: note = f"{note} {n} heading, total, cash flow and non-ASI rows skipped.".strip()
         result = {
             "unit": unit, "file": name, "pages": r["pages"], "note": note, "items": items,
-            "unmatched": unmatched, "problems": r["fill"]["errors"] + r["fill"]["warnings"],
+            "unmatched": unmatched, "excluded": r["fill"]["excluded"], "problems": r["fill"]["errors"] + r["fill"]["warnings"],
             "scrutiny": r["scrutiny"], "pl": r["derived"]}
         os.makedirs(UNITS, exist_ok=True)
         saved = os.path.join(UNITS, unit + ".json")

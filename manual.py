@@ -56,6 +56,8 @@ def strip(result):
         if i.get("manual_only"): continue
         if "scan_value" in i:
             i = dict(i, value=i["scan_value"]); i.pop("scan_value")
+        if "lines" in i:
+            i = dict(i, lines=[x for x in i["lines"] if not x.get("hand")])
         items.append(i)
     return dict(result, items=items)
 
@@ -75,6 +77,7 @@ def apply(result):
             result["items"].append(i)
         if not i.get("manual_only"): i.setdefault("scan_value", i["value"])
         i["value"] += m["value"]
+        i["lines"] = i.get("lines", []) + [{"name": row, "amount": m["value"], "from": "mapped by hand", "why": "Chosen by hand", "hand": True}]
         i["source"] = ", ".join(x for x in (i["source"], f"{row} (by hand)") if x)
     return _recalc(result)
 

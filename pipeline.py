@@ -27,15 +27,25 @@ def run(path, unit=None, book_pl=None, scale=1, refine=True, reorder=None, facto
     rules, source = base.load()
     match = make_matcher(BLOCKCHK, "data/synonyms.json", rules["synonyms"])
     place = base.placer(rules)
+    def why(hit):
+        via = hit["via"]
+        if via == "synonyms": return "Line name is in the synonym list for this item"
+        if via == "annexure_vi": return "Line name is listed in Annexure VI for this item"
+        if via == "pattern": return "Line wording fits a fixed pattern in the code"
+        return f"Close word match with an Annexure VI name ({via[6:-1]} of 1.00): please verify"
+    for k in ext["bs"]:
+        hit = match(k)
+        if hit: ext["meta"].setdefault(k, {})["why"] = why(hit)
     kept = []
     for r in ext["pl_rows"]:
         hit = match(r["particulars"])
-        if hit: r["destination"] = hit["item"]
+        if hit: r["destination"], r["why"] = hit["item"], why(hit)
         else:
             rule = place(r["particulars"])
             if rule and rule[0] == "skip" and r["particulars"].strip().lower() not in ("sale", "sales"):
                 ext["skipped"] += 1; continue
-            if rule and rule[0] != "skip": r["destination"] = rule[1]
+            if rule and rule[0] != "skip":
+                r["destination"], r["why"] = rule[1], place.why[r["particulars"]]
         kept.append(r)
     ext["pl_rows"] = kept
     # a total that does not add up is reported; its lines stay, to be checked

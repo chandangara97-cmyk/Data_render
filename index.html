@@ -95,6 +95,8 @@ function excel(r){
  const wb=XLSX.utils.book_new();
  const add=(name,rows)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),name);
  add("Schedule",[["Item","Name","Value","Previous year","Read from","Update"],...r.items.map(i=>[i.code,i.name,i.value,i.previous,i.source,upd(i)])]);
+ add("Data entry",[["Block","Item","Name","Line in accounts","Amount","Page","Where","Why this item","Instruction"],...[...r.items].sort((x,y)=>x.code.localeCompare(y.code,undefined,{numeric:true})).flatMap(i=>lineRows(i).map(x=>[blockOf(i.code),i.code,i.name,...x,(i.guide||"").slice(0,32000)]))]);
+ add("Left out",[["Line","Amount","Would go to","Why"],...(r.excluded||[]).map(x=>[x.name,x.amount,x.code,x.why])]);
  add("Map by hand",[["Row in scan","Reason"],...r.unmatched.map(g=>[g.item,g.why])]);
  add("Checks",[["Item","Problem"],...r.problems.map(g=>[g.item,g.why])]);
  add("Profit and loss",[["Line","Amount"],...Object.entries(r.pl)]);
@@ -125,6 +127,34 @@ function ledger(items,groups,prevYear){
   return `<section><h2>${title} (${rows.length} items)</h2>`+table(head,body)+"</section>";
  }).join("");
 }
+// totals the portal calculates, as in asi/blocks.py
+const TOTALS={D_4:["D_1","D_2","D_3"],D_7:["D_4","D_5","D_6"],D_11:["D_7","D_8","D_9","D_10"],D_15:["D_12","D_13","D_14"],D_16:["D_11","-D_15"],E_6:["E_4","E_5"],E_10:["E_6","E_7","E_8","E_9"],H_12:[1,2,3,4,5,6,7,8,9,10,11].map(n=>"H_"+n),H_22:[13,14,15,16,17,18,19,20,21].map(n=>"H_"+n),H_23:["H_12","H_22"],I_7:[1,2,3,4,5,6].map(n=>"I_"+n),E_15:["E_10","E_11","E_12","E_13","F_1","F_2i","F_2ii","F_3","F_4","F_5","F_6","F_7","F_8","F_9","F_10","H_23","I_7"],J_12_G:[1,2,3,4,5,6,7,8,9,10,11].map(n=>`J_${n}_G`)};
+function workings(items){
+ const by=Object.fromEntries(items.map(i=>[i.code,i])),done={};
+ const value=c=>{
+  if(c in done)return done[c];
+  let v=null;
+  if(TOTALS[c]){for(const p of TOTALS[c]){const k=p.replace("-",""),x=value(k);if(x!=null)v=(v||0)+(p[0]==="-"?-x:x)}}
+  if(v==null&&by[c])v=Number(by[c].value);
+  return done[c]=v};
+ const rows=Object.keys(TOTALS).filter(c=>value(c)!=null).map(c=>tr(c.replace(/_/g," "),TOTALS[c].filter(p=>value(p.replace("-",""))!=null).map(p=>`${p[0]==="-"?"− ":"+ "}${p.replace("-","").replace(/_/g," ")} (${num(value(p.replace("-","")))})`).join(" ").replace(/^\+ /,""),value(c)));
+ return rows.length?"<h2>Calculated totals</h2>"+table(["Item","Calculation","Value"],rows):""}
+const lineRows=i=>(i.lines||[]).map(l=>[l.name,l.amount,l.page?"p. "+l.page:"",l.from,l.why||""]);
+const blockOf=c=>c[0];
+function entrySection(i){
+ const lines=i.lines||[],sum=lines.reduce((t,l)=>t+Number(l.amount),0);
+ let body;
+ if(i.code==="J_1_M")body=`<p>Logic: estimate from ${esc(i.source)}.</p>`;
+ else if(!lines.length)body=`<p>Read from: ${esc(i.source)}. Upload the scan again to see amounts and logic.</p>`;
+ else body=table(["Line in accounts","Amount (₹)","Why this item"],[...lines.map(l=>tr(l.name+(l.page?` (p. ${l.page})`:""),l.amount,l.why||"")),`<tr class="total"><td>Total of lines</td><td class="n">${num(sum)}</td><td></td></tr>`])
+  +(Math.abs(sum-i.value)>1?`<p class="bad">Lines total ${num(sum)}, entry is ${num(i.value)}: check this item.</p>`:"");
+ return `<div class="item"><h3>${esc(i.code.replace(/_/g," "))} ${esc(i.name)}: ₹${num(i.value)}</h3>${typeof i.previous==="number"?`<p>Previous year: ₹${num(i.previous)}</p>`:""}${i.guide?`<details open><summary>Instruction applied (from the attached set)</summary>${esc(i.guide).replace(/\n/g,"<br>")}</details>`:"<p class=\"bad\">The instruction set has no text for this item.</p>"}${body}</div>`}
+function itemised(r){
+ const blocks=[...new Set(r.items.map(i=>blockOf(i.code)))].sort();
+ const out=r.excluded||[];
+ return blocks.map(b=>`<section><h2>Block ${b}: ${HEAD[b]||""}</h2>${r.items.filter(i=>blockOf(i.code)===b).sort((x,y)=>x.code.localeCompare(y.code,undefined,{numeric:true})).map(entrySection).join("")}</section>`).join("")
+  +workings(r.items)
+  +(out.length?"<h2>Lines left out: check these</h2>"+table(["Line","Amount (₹)","Would go to","Why left out"],out.map(x=>tr(x.name,x.amount,x.code.replace(/_/g," "),x.why))):"")}
 let view="bs";
 function popup(r){
  $("poptitle").textContent=`${r.unit||r.file}: ${r.items.length} figures picked`;
@@ -222,13 +252,14 @@ function show(r){
  pl+=h;
  const tab=(v,label)=>`<button role="tab" data-v="${v}">${label}</button>`;
  $("out").innerHTML=(r.unit?`<h2>${esc(r.unit)}</h2>`:"")+table(["Last file","Pages","Items filled","Rows not matched","Checks"],[tr(r.file,r.pages,r.items.length,r.unmatched.length,r.problems.length)])+'<div class="actions"><button id="xl">Download Excel</button><button id="pdf">Save as PDF</button><button id="dl">Download result</button><button id="seen">Show picked data</button></div>'
-  +`<div class="tabs" role="tablist">${tab("bs","Balance Sheet")}${tab("pl","Profit &amp; Loss")}${tab("cmp","Accounts vs HR")}${tab("todo",`Needs attention (${r.unmatched.filter(g=>FIN.test(g.item)&&!MEMO.test(g.item)&&!(r.manual||{})[g.item]).length+r.problems.length})`)}</div>`
+  +`<div class="tabs" role="tablist">${tab("bs","Balance Sheet")}${tab("pl","Profit &amp; Loss")}${tab("items","Data entry")}${tab("cmp","Accounts vs HR")}${tab("todo",`Needs attention (${r.unmatched.filter(g=>FIN.test(g.item)&&!MEMO.test(g.item)&&!(r.manual||{})[g.item]).length+r.problems.length})`)}</div>`
   +'<input id="find" type="search" placeholder="Search item or name" aria-label="Search entries">'
-  +`<div class="view" id="v-bs">${bs}</div><div class="view" id="v-pl">${pl}</div><div class="view" id="v-cmp">${reviewHtml(r)}</div><div class="view" id="v-todo">${todo||"<p>Nothing needs attention.</p>"}</div>`;
+  +`<div class="view" id="v-bs">${bs}</div><div class="view" id="v-pl">${pl}</div><div class="view" id="v-items">${itemised(r)}</div><div class="view" id="v-cmp">${reviewHtml(r)}</div><div class="view" id="v-todo">${todo||"<p>Nothing needs attention.</p>"}</div>`;
  document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>pick(b.dataset.v));
  $("find").oninput=e=>{const q=e.target.value.toLowerCase();
   document.querySelectorAll("tr.entry").forEach(t=>t.hidden=!t.textContent.toLowerCase().includes(q));
-  document.querySelectorAll("tr.total").forEach(t=>t.hidden=!!q)};
+  document.querySelectorAll("tr.total").forEach(t=>t.hidden=!!q);
+  document.querySelectorAll("div.item").forEach(t=>t.hidden=!t.textContent.toLowerCase().includes(q))};
  wireRows(r);pick(view);markWrong(r);
  $("seen").onclick=()=>popup(r);
  $("xl").onclick=()=>excel(r);$("pdf").onclick=()=>pdf(r);

@@ -139,7 +139,7 @@ def extract(pages, factor=None):
             joined = " ".join(c for c in cells if c)
             if _NOTFACE.search(joined): face = False
             elif _FACE.search(joined): face = True
-            tag = {"face": face, "seq": len(raw)}   # reading order
+            tag = {"face": face, "seq": len(raw), "page": pn + 1}   # reading order
             # partners' salary and interest are shown again on the P&L: skip the capital schedule
             if re.match(r"\s*sch\w*[\s.:\-]*\d", joined, re.I):
                 capital = bool(re.search(r"partner.{0,3}s?.{0,3}capital", joined, re.I))

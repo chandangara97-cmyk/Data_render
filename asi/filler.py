@@ -110,7 +110,7 @@ def _by_schedule(rows, warn):
 
 def fill(unit, V, entries, annexure_vi, pl_rows, bs, notes=None,
          asset_register=None, hr=None, products=None, imports=None, meta=None):
-    out = {"unit": unit, "filled": {}, "gaps": [], "warnings": [], "errors": []}
+    out = {"unit": unit, "filled": {}, "lines": {}, "gaps": [], "warnings": [], "errors": []}
     def put(c, v, src): V[c]=v; out["filled"][c]={"value":v,"source":src}
     def gap(c, why, **extra): out["gaps"].append({"item":c,"why":why, **extra})
     def warn(c, why, sev="warn"):
@@ -124,6 +124,8 @@ def fill(unit, V, entries, annexure_vi, pl_rows, bs, notes=None,
     skip = re.compile(r"^(?:(?:sub|grand)[ -]?total|total(?! outstanding))|ratio$|turnover$|"
                       r"earnings? per share|equity shares|return on", re.I)
     rows = [r for r in rows if not skip.search(r["particulars"].strip())]
+    for n, r in enumerate(rows): r.update(uid=n, first=r.get("destination"))
+    read_in = rows
     rows = _place(rows, gap, warn)
     by_code = {}
     for r in rows:
@@ -136,6 +138,10 @@ def fill(unit, V, entries, annexure_vi, pl_rows, bs, notes=None,
                 rows = [x for x in rows if x is not r]
                 warn(code, f"'{r['particulars']}' equals the other lines, counted once")
                 break
+    used = {r["uid"] for r in rows if r.get("destination")}
+    out["excluded"] = [{"name": r["particulars"], "amount": big(r["amount"]), "code": r["first"], "page": r.get("page"),
+                        "why": "Left out by a total or double-counting rule in the code"}
+                       for r in read_in if r["first"] and r["uid"] not in used and big(r.get("amount"))]
     added, read = {}, {}
     for r in rows:
         code, amt = r.get("destination"), big(r.get("amount"))
@@ -152,6 +158,11 @@ def fill(unit, V, entries, annexure_vi, pl_rows, bs, notes=None,
         for c, v in targets.items():
             added[c] = added.get(c, 0) + v
             read.setdefault(c, []).append(r["particulars"])
+            out["lines"].setdefault(c, []).append({
+                "name": r["particulars"], "amount": v, "page": r.get("page"),
+                "why": (r.get("why") or "Matched by item name") if r["destination"] == r.get("first")
+                       else "Placed by a schedule or expense-group rule in the code",
+                "from": r.get("schedule") or ("statement face" if r.get("face") else "")})
             put(c, added[c], ", ".join(read[c]))
     for code, r in RULES.items():
         if r.get("source")=="pl_map" and code not in V:

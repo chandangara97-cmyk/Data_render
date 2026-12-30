@@ -38,14 +38,28 @@ def placer(data):
              (r"consumption of stores", "item", "H_21"),
              (r"subsidiar", "skip", "a group company, not a subsidy"),
              (r"interest rate", "skip", "a borrowing or risk table, not interest paid")]
+    manuals = {(p["match"]): p.get("manual") for v in data["items"].values() for p in v.get("placement", [])}
     def place(label):
         for pattern, kind, out in fixed:
-            if re.search(pattern, label.lower()): return kind, out
+            if re.search(pattern, label.lower()):
+                place.why[label] = "Fixed rule in the code, not from the instruction set"
+                return kind, out
         if _BALANCE.search(label): return None
         for _, kind, out, pattern in rules:
-            if re.search(pattern, label.lower()): return kind, out
+            found = re.search(pattern, label.lower())
+            if found:
+                ref = manuals.get(pattern)
+                place.why[label] = (f"Instruction set placement rule: the wording '{found.group(0)}' goes to this item"
+                                    + (f" (reference {ref})" if ref else ""))
+                return kind, out
+    place.why = {}
     return place
 
 def guide(data, code):
     v = data["items"].get(code) or {}
-    return v.get("name", ""), "\n\n".join(v.get("itemRules", []))
+    text = list(v.get("itemRules", []))
+    if not text:    # no item rule: use the guideline held for this line of the final schedule
+        block, _, line = code.partition("_")
+        text = list(dict.fromkeys(f["guideline"] for f in data.get("finalSchedule", {}).values()
+                    if f.get("block") == block and f.get("line") == line.split("_")[0] and f.get("guideline")))
+    return v.get("name", ""), "\n\n".join(text)
