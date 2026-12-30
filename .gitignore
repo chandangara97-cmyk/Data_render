@@ -3,3 +3,4 @@ data/samples/
 *_refined.pdf
 *.map.json
 data/results/
+data/cache/

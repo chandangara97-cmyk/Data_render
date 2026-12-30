@@ -59,7 +59,7 @@ def _crop_borders(gray, pad=8):
 def _denoise(gray):
     import cv2
     return cv2.fastNlMeansDenoising(gray, None, h=7,
-                                    templateWindowSize=7, searchWindowSize=21)
+                                    templateWindowSize=7, searchWindowSize=11)
 
 def _contrast(gray):
     import cv2

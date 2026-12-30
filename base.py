@@ -1,5 +1,6 @@
 """ASI base instructions from Firebase Realtime Database, with a bundled copy as fallback."""
 import json, os, re, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 URL  = os.environ.get("FIREBASE_URL", "https://asi-25-26-default-rtdb.firebaseio.com").rstrip("/")
 NODE, FILE = "asi_2025_26", "data/base.json"
@@ -11,12 +12,14 @@ _BALANCE = re.compile(r"payable|receivable|advance|deposit|accrued|outstanding|p
 def load():
     try:
         auth = os.environ.get("FIREBASE_AUTH")
-        data = {}
-        for k in KEYS:
+        def get(k):
             url = f"{URL}/{NODE}/{k}.json" + (f"?auth={auth}" if auth else "")
             with urllib.request.urlopen(url, timeout=15) as r:
-                data[k] = json.load(r)
-            if not data[k]: raise ValueError(f"{k} is empty")
+                value = json.load(r)
+            if not value: raise ValueError(f"{k} is empty")
+            return value
+        with ThreadPoolExecutor(len(KEYS)) as pool:   # all parts at once, not one by one
+            data = dict(zip(KEYS, pool.map(get, KEYS)))
         with open(FILE, "w", encoding="utf-8") as f: json.dump(data, f, ensure_ascii=False)
         return data, "Firebase"
     except (OSError, ValueError) as e:
